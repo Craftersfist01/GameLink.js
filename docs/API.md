@@ -1,16 +1,15 @@
 # Current API
 
-This document describes only the API implemented in the current foundation.
+This document describes only functionality implemented in the repository. Planned networking APIs are intentionally omitted.
 
 ## Create and initialize
 
 ```ts
-import { GameLink } from "@gamelink-js/core";
+import { GameLink } from "./src";
 
 const game = new GameLink({
   gameId: "my-game",
   playerName: "Player 1",
-  debug: false,
   database: {
     name: "my-game-data",
     adapter: "indexeddb" // or "memory"
@@ -21,62 +20,81 @@ await game.init();
 ```
 
 Options:
-- `gameId` (required): isolates the local database name and identifies the game.
+- `gameId` (required): identifies the game and forms the default database name.
 - `playerName` (optional): local display name; defaults to `Player`.
-- `debug` (optional): reserved for future diagnostics.
+- `debug` (optional): reserved for diagnostics.
 - `database.name` (optional): IndexedDB database name.
 - `database.version` (optional): IndexedDB schema version.
 - `database.adapter` (optional): `indexeddb` or `memory`. Defaults to IndexedDB when available, otherwise Memory.
 
-## Instance properties
+Concurrent calls to `init()` share the same initialization operation. An instance destroyed during initialization closes the database when opening completes and rejects initialization.
+
+## Instance properties and lifecycle
 
 - `game.gameId`
 - `game.playerId`
 - `game.playerName`
-- `game.db` — available after `init()`.
+- `game.db` — available after successful `init()`.
 - `game.isInitialized`
+- `game.isDestroyed`
+
+`destroy()` is idempotent. A destroyed instance cannot be initialized again; create a new instance instead.
 
 ## Events
 
 ```ts
-const off = game.on("ready", ({ gameId }) => console.log(gameId));
+const offReady = game.on("ready", ({ gameId }) => console.log(gameId));
 game.on("error", ({ error }) => console.error(error));
 game.on("destroyed", () => console.log("closed"));
-off();
+offReady();
 ```
 
 Supported events: `ready`, `error`, `destroyed`. Event subscriptions return an unsubscribe function.
 
-## Database
+## Database methods
+
+The database keeps the low-level collection/key methods:
 
 ```ts
-await game.db.set("players", "p1", { name: "Ada", score: 0 });
-const player = await game.db.get<{ name: string; score: number }>("players", "p1");
-const allPlayers = await game.db.getAll("players");
-await game.db.delete("players", "p1");
-await game.db.clear("players");
+await game.db.set("settings", "audio", { enabled: true });
+const audio = await game.db.get<{ enabled: boolean }>("settings", "audio");
+await game.db.delete("settings", "audio");
+await game.db.getAll("settings");
+await game.db.clear("settings");
 ```
 
-The current adapter API is deliberately minimal. It does not yet provide indexes, queries, cross-device transactions, change feeds or remote synchronization.
+## Typed collections
 
-## Cleanup
+A typed collection is a convenient view over one logical collection:
 
 ```ts
-await game.destroy();
+interface Player {
+  name: string;
+  score: number;
+}
+
+const players = game.db.collection<Player>("players");
+await players.set("p1", { name: "Ada", score: 12 });
+
+const player = await players.get("p1");
+const allPlayers = await players.getAll();
+
+await players.delete("p1");
+await players.clear();
 ```
 
-Destroy is idempotent and closes the local database connection. A destroyed instance cannot be initialized again; create a new instance instead.
+Collection methods: `get`, `set`, `delete`, `getAll` and `clear`. Collection names must not be empty. This API does not yet provide indexes, query predicates, schema migrations, transactions, change feeds or remote synchronization.
 
 ## Browser global bundle
 
-The IIFE bundle is intended to expose the module exports under the `GameLink` global namespace. The constructor is therefore accessed as `GameLink.GameLink`:
+Build with `npm run build`, then load `dist/gamelink.global.js`. The IIFE exports are exposed under the `GameLink` namespace:
 
 ```html
 <script src="./dist/gamelink.global.js"></script>
 <script>
   const game = new GameLink.GameLink({ gameId: "my-game" });
-  game.init();
+  await game.init();
 </script>
 ```
 
-Networking, QR pairing, rooms, chat and sync are not implemented in this release.
+WebRTC, QR pairing, rooms, chat and synchronization are not implemented yet.
