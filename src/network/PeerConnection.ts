@@ -331,6 +331,9 @@ export class PeerConnection {
     try {
       const parsed: unknown = JSON.parse(event.data);
       if (isAcknowledgementFrame(parsed)) {
+        if (channel.label !== RELIABLE_CHANNEL) {
+          throw new Error("Acknowledgements must arrive on the reliable data channel.");
+        }
         this.handleAcknowledgement(parsed);
         return;
       }
