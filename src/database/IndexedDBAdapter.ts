@@ -43,10 +43,17 @@ export class IndexedDBAdapter implements DatabaseAdapter {
     return new Promise<T>((resolve, reject) => {
       const transaction = this.db.transaction(IndexedDBAdapter.STORE, mode);
       const request = action(transaction.objectStore(IndexedDBAdapter.STORE));
-      let result: T;
+      let result: T | undefined;
+      let requestFailed = false;
+
       request.onsuccess = () => { result = request.result; };
-      request.onerror = () => reject(request.error ?? new Error("IndexedDB request failed."));
-      transaction.oncomplete = () => resolve(result);
+      request.onerror = () => {
+        requestFailed = true;
+        reject(request.error ?? new Error("IndexedDB request failed."));
+      };
+      transaction.oncomplete = () => {
+        if (!requestFailed) resolve(result as T);
+      };
       transaction.onerror = () => reject(transaction.error ?? new Error("IndexedDB transaction failed."));
       transaction.onabort = () => reject(transaction.error ?? new Error("IndexedDB transaction aborted."));
     });
