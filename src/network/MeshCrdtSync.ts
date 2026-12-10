@@ -43,6 +43,8 @@ export interface MeshCrdtSyncOptions {
   verifyPayload?: (originId: string, canonicalPayload: string, signature: string) => boolean | Promise<boolean>;
   /** Reject unsigned or invalidly signed frames. Defaults to false for development compatibility. */
   requireSignatures?: boolean;
+  /** Persist a validated local snapshot before publishing or relaying it. */
+  persistSnapshot?: (snapshot: MeshCrdtSnapshot) => void | Promise<void>;
 }
 
 export interface MeshCrdtSyncEvents {
@@ -195,6 +197,7 @@ export class MeshCrdtSync {
     this.assertOpen();
     const parsed = this.validateSnapshot(input);
     this.mergeSnapshot(parsed, "remote");
+    void this.persistCurrentState().catch(error => this.emitError(undefined, error));
     this.events.emit("synced", {
       peerId: "snapshot",
       counters: Object.keys(parsed.counters).length,
@@ -283,11 +286,23 @@ export class MeshCrdtSync {
     }
   }
 
+  private async persistCurrentState(): Promise<void> {
+    const snapshot = this.buildSnapshot();
+    this.assertStateSize(snapshot);
+    await this.persistSnapshot(snapshot);
+  }
+
+  private async persistSnapshot(snapshot: MeshCrdtSnapshot): Promise<void> {
+    await this.options.persistSnapshot?.(snapshot);
+  }
+
   private async publishAsync(): Promise<void> {
-    if (this.closed || this.room.playerIds.length === 0) return;
+    if (this.closed) return;
     try {
       const state = this.buildSnapshot();
       this.assertStateSize(state);
+      await this.persistSnapshot(state);
+      if (this.room.playerIds.length === 0) return;
       const frame: MeshCrdtFrame = {
         version: 1,
         id: createId(),
@@ -317,6 +332,7 @@ export class MeshCrdtSync {
     if (this.closed || !this.isPeerAuthorized(peerId)) return;
     const state = this.buildSnapshot();
     this.assertStateSize(state);
+    await this.persistSnapshot(state);
     const frame: MeshCrdtFrame = {
       version: 1,
       id: createId(),
@@ -363,6 +379,7 @@ export class MeshCrdtSync {
       if (this.seen.has(key)) return;
       const snapshot = this.validateSnapshot(frame.state);
       this.mergeSnapshot(snapshot, "remote");
+      await this.persistSnapshot(this.buildSnapshot());
       this.remember(frame.originId, frame.id);
       this.forward(frame, senderId);
       this.events.emit("synced", {
