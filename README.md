@@ -40,6 +40,8 @@ import { MeshCrdtSync, Room } from "./src";
 const room = new Room({ gameId: "my-game", roomId: "match-1", localPlayerId: "player-a" });
 // Attach already-negotiated PeerConnections to this Room.
 const mesh = new MeshCrdtSync(room, {
+  // Persist this ID with the local CRDT database; regenerate only if that state is lost.
+  replicaId: persistentReplicaId,
   authorizePeer: id => trustedPlayerIds.has(id),
   authorizeOrigin: (origin, relay) => trustedPlayerIds.has(origin) && trustedPlayerIds.has(relay),
   requireSignatures: true,
@@ -52,7 +54,7 @@ await mesh.syncNow();
 mesh.close();
 ```
 
-G-Counter and OR-Set are state-based CRDTs: their merge operations are associative, commutative and idempotent. OR-Set removals retain tombstones until an application supplies a causally stable vector. The SDK compresses eligible tombstones into per-actor sequence ranges, which continue to reject delayed adds from stale replicas. Only advance a stable vector after every replica that may rejoin has acknowledged the corresponding actor sequence; the SDK does not implement replica membership or stability detection.
+G-Counter and OR-Set are state-based CRDTs: their merge operations are associative, commutative and idempotent. OR-Set removals retain tombstones until an application supplies a causally stable vector. The SDK compresses eligible tombstones into per-actor sequence ranges, which continue to reject delayed adds from stale replicas. A stable vector is tombstone-aware: for each replica actor, every replica that may rejoin must have acknowledged the final removal state for all tags up to that sequence. The SDK does not implement replica membership or stability detection. Configure a unique persistent replicaId per installation; never reuse it after losing that installation's CRDT state.
 
 Mesh gossip sends incremental deltas after local changes and full snapshots to newly ready peers or when syncNow() is called. Deltas are CRDT joins, so duplicate or reordered delivery is safe. Mesh forwarding relays through the Room graph, but it does not discover peers or establish WebRTC connections.
 
