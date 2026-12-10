@@ -21,27 +21,27 @@ export interface MeshCrdtFrame {
 }
 
 export interface MeshCrdtSyncOptions {
-  /** Maximum relay hops, including the origin node. Defaults to 8. */
+  /** Maximum relay hops. Defaults to 8. */
   maxHops?: number;
   /** Maximum recently processed frame IDs. Defaults to 10000. */
   maxSeenFrames?: number;
-  /** Maximum serialized CRDT snapshot bytes. Defaults to 48 KiB. */
+  /** Maximum serialized frame and state size. Defaults to 48 KiB. */
   maxStateBytes?: number;
-  /** Maximum number of named counters or sets. Defaults to 128 each. */
+  /** Maximum named counters and sets combined. Defaults to 128. */
   maxStructures?: number;
   /** Maximum actors retained by each G-Counter. Defaults to 256. */
   maxCounterActors?: number;
   /** Maximum OR-Set elements and tags per named set. Defaults to 5000 and 20000. */
   maxSetEntries?: number;
   maxSetTags?: number;
-  /** Allowlist for immediate peers and original operation authors. */
+  /** Allowlist for direct peers and original authors. Configure this in production. */
   authorizePeer?: (playerId: string) => boolean;
-  /** Additional application policy for the origin and immediate relay peer. */
+  /** Additional policy for the original author and the immediate relay peer. */
   authorizeOrigin?: (originId: string, relayPeerId: string) => boolean;
-  /** Optional synchronous signature hooks. Signatures cover immutable frame content, not the relay path. */
+  /** Signatures cover immutable frame content, not the mutable relay path. */
   signPayload?: (canonicalPayload: string) => string | Promise<string>;
   verifyPayload?: (originId: string, canonicalPayload: string, signature: string) => boolean | Promise<boolean>;
-  /** Require a valid signature on every received frame. Defaults to false. */
+  /** Reject unsigned or invalidly signed frames. Defaults to false for development compatibility. */
   requireSignatures?: boolean;
 }
 
@@ -85,8 +85,7 @@ function createId(): string {
 
 /**
  * Mesh gossip for state-based CRDTs over an already-connected Room.
- *
- * Every node merges CRDT state with a join operation and forwards unseen frames
+ * Each node merges CRDT state with a join operation and forwards unseen frames
  * to peers not already present in the relay path. It does not create connections,
  * discover peers or provide a trusted server.
  */
@@ -176,7 +175,7 @@ export class MeshCrdtSync {
       this.assertStructureCapacity(this.counters.size + this.sets.size + 1);
       set = new ORSet<unknown>(this.room.options.localPlayerId, () => {
         this.events.emit("change", { kind: "set", name, value: set!.values(), source: "local" });
-        this.publish();
+        void this.publishAsync().catch(error => this.emitError(undefined, error));
       }, this.maxSetEntries, this.maxSetTags);
       this.sets.set(name, set);
     }
@@ -196,12 +195,17 @@ export class MeshCrdtSync {
     this.assertOpen();
     const parsed = this.validateSnapshot(input);
     this.mergeSnapshot(parsed, "remote");
+    this.events.emit("synced", {
+      peerId: "snapshot",
+      counters: Object.keys(parsed.counters).length,
+      sets: Object.keys(parsed.sets).length
+    });
   }
 
-  /** Send a fresh state snapshot to every currently attached peer. */
-  syncNow(): void {
+  /** Broadcast current state; await completion of any configured signing operation. */
+  async syncNow(): Promise<void> {
     this.assertOpen();
-    this.publish();
+    await this.publishAsync();
   }
 
   /** Remove listeners; the Room and its PeerConnections remain open. */
@@ -277,14 +281,9 @@ export class MeshCrdtSync {
         this.events.emit("change", { kind: "set", name, value: set.values(), source });
       }
     }
-    this.events.emit("synced", {
-      peerId: "snapshot",
-      counters: Object.keys(snapshot.counters).length,
-      sets: Object.keys(snapshot.sets).length
-    });
   }
 
-  private publish(): void {
+  private async publishAsync(): Promise<void> {
     if (this.closed || this.room.playerIds.length === 0) return;
     try {
       const state = this.buildSnapshot();
@@ -297,36 +296,48 @@ export class MeshCrdtSync {
         state
       };
       if (this.options.signPayload) {
-        frame.signature = this.options.signPayload(this.signedContent(frame));
+        frame.signature = await this.options.signPayload(this.signedContent(frame));
+        if (typeof frame.signature !== "string" || frame.signature.length === 0 || frame.signature.length > 2048) {
+          throw new TypeError("signPayload must return a signature between 1 and 2048 characters.");
+        }
       }
       this.remember(frame.originId, frame.id);
       this.forward(frame, undefined);
     } catch (error) {
       this.emitError(undefined, error);
+      throw toError(error);
     }
   }
 
   private sendSnapshotTo(peerId: string): void {
-    if (this.closed || !this.isPeerAuthorized(peerId)) return;
-    try {
-      const state = this.buildSnapshot();
-      this.assertStateSize(state);
-      const frame: MeshCrdtFrame = {
-        version: 1,
-        id: createId(),
-        originId: this.room.options.localPlayerId,
-        path: [this.room.options.localPlayerId],
-        state
-      };
-      if (this.options.signPayload) frame.signature = await this.options.signPayload(this.signedContent(frame));
-      this.remember(frame.originId, frame.id);
-      this.sendTo(peerId, frame);
-    } catch (error) {
-      this.emitError(peerId, error);
-    }
+    void this.sendSnapshotToAsync(peerId).catch(error => this.emitError(peerId, error));
   }
 
-  private async handleMessage(senderId: string, message: { type: string; payload: unknown; gameId: string; roomId: string }): Promise<void> {
+  private async sendSnapshotToAsync(peerId: string): Promise<void> {
+    if (this.closed || !this.isPeerAuthorized(peerId)) return;
+    const state = this.buildSnapshot();
+    this.assertStateSize(state);
+    const frame: MeshCrdtFrame = {
+      version: 1,
+      id: createId(),
+      originId: this.room.options.localPlayerId,
+      path: [this.room.options.localPlayerId],
+      state
+    };
+    if (this.options.signPayload) {
+      frame.signature = await this.options.signPayload(this.signedContent(frame));
+      if (typeof frame.signature !== "string" || frame.signature.length === 0 || frame.signature.length > 2048) {
+        throw new TypeError("signPayload must return a signature between 1 and 2048 characters.");
+      }
+    }
+    this.remember(frame.originId, frame.id);
+    this.sendTo(peerId, frame);
+  }
+
+  private async handleMessage(
+    senderId: string,
+    message: { type: string; payload: unknown; gameId: string; roomId: string }
+  ): Promise<void> {
     if (this.closed || message.type !== MESSAGE_TYPE) return;
     try {
       if (message.gameId !== this.room.options.gameId || message.roomId !== this.room.options.roomId) {
@@ -339,6 +350,7 @@ export class MeshCrdtSync {
         || (this.options.authorizeOrigin && !this.options.authorizeOrigin(frame.originId, senderId))) {
         throw new Error("CRDT origin is not authorized.");
       }
+
       const signatureRequired = this.options.requireSignatures || !!this.options.verifyPayload;
       if (signatureRequired) {
         if (!frame.signature || !this.options.verifyPayload
@@ -349,9 +361,9 @@ export class MeshCrdtSync {
 
       const key = `${frame.originId}:${frame.id}`;
       if (this.seen.has(key)) return;
-      this.remember(frame.originId, frame.id);
       const snapshot = this.validateSnapshot(frame.state);
       this.mergeSnapshot(snapshot, "remote");
+      this.remember(frame.originId, frame.id);
       this.forward(frame, senderId);
       this.events.emit("synced", {
         peerId: senderId,
@@ -372,10 +384,15 @@ export class MeshCrdtSync {
       || input.path[0] !== input.originId
       || input.path[input.path.length - 1] !== senderId
       || input.path.includes(this.room.options.localPlayerId)
-      || (input.signature !== undefined && (typeof input.signature !== "string" || input.signature.length > 2048))\n      || input.path.some(item => !this.isPeerAuthorized(item))) {
+      || input.path.some(item => !this.isPeerAuthorized(item))
+      || (input.signature !== undefined && (typeof input.signature !== "string" || input.signature.length > 2048))) {
       throw new TypeError("Invalid mesh CRDT frame or relay path.");
     }
-    const frame = input as unknown as MeshCrdtFrame;\n    if (new TextEncoder().encode(canonicalJson(frame)).byteLength > this.maxStateBytes) {\n      throw new RangeError("Mesh CRDT frame exceeds the configured maximum size.");\n    }\n    return frame;
+    const frame = input as unknown as MeshCrdtFrame;
+    if (new TextEncoder().encode(canonicalJson(frame)).byteLength > this.maxStateBytes) {
+      throw new RangeError("Mesh CRDT frame exceeds the configured maximum size.");
+    }
+    return frame;
   }
 
   private forward(frame: MeshCrdtFrame, senderId: string | undefined): void {
