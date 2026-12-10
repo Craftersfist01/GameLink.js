@@ -16,6 +16,11 @@ export class Collection<T = unknown> {
     return this.adapter.get<T>(this.name, key);
   }
 
+  /** Query records by an IndexedDB index configured for this collection. */
+  getByIndex<K extends IDBValidKey>(field: string, value: K): Promise<T[]> {
+    return this.adapter.getByIndex<T>(this.name, field, value);
+  }
+
   set(key: DatabaseKey, value: T): Promise<void> {
     return this.adapter.set(this.name, key, value);
   }
