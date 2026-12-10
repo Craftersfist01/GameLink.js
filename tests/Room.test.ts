@@ -8,6 +8,7 @@ class FakePeer {
   readonly events = new EventEmitter<PeerConnectionEvents>();
   readonly sent: Array<{ type: string; payload: unknown; delivery: string }> = [];
   closed = false;
+  connectionState: RTCPeerConnectionState = "connected";
   failSend = false;
 
   constructor(
@@ -33,7 +34,14 @@ class FakePeer {
   close(): void {
     if (this.closed) return;
     this.closed = true;
+    this.connectionState = "closed";
+    this.events.emit("statechange", "closed");
     this.events.emit("close", undefined);
+  }
+
+  simulateRemoteClose(): void {
+    this.connectionState = "closed";
+    this.events.emit("statechange", "closed");
   }
 
   receive(senderId: string): void {
@@ -96,6 +104,10 @@ describe("Room", () => {
       .toThrow("different game or room");
     expect(() => room.attachPeer("bad", new FakePeer("game", "room", "other") as unknown as PeerConnection))
       .toThrow("localPlayerId");
+    const alreadyClosed = new FakePeer();
+    alreadyClosed.connectionState = "closed";
+    expect(() => room.attachPeer("closed", alreadyClosed as unknown as PeerConnection))
+      .toThrow("closed PeerConnection");
 
     const first = fakePeer();
     room.attachPeer("guest-1", first as unknown as PeerConnection);
@@ -138,6 +150,11 @@ describe("Room", () => {
     expect(room.removePeer("guest-2")).toBe(true);
     expect(second.closed).toBe(true);
     expect(room.removePeer("guest-2")).toBe(false);
+
+    const third = fakePeer();
+    room.attachPeer("guest-3", third as unknown as PeerConnection);
+    third.simulateRemoteClose();
+    expect(room.playerIds).toEqual([]);
     room.close();
     expect(() => room.broadcast("event", {})).toThrow("closed");
   });
