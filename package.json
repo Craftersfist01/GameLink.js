@@ -7,10 +7,10 @@
   "sideEffects": false,
   "main": "./dist/gamelink.cjs",
   "module": "./dist/gamelink.js",
-  "types": "./dist/index.d.ts",
+  "types": "./dist/gamelink.d.ts",
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
+      "types": "./dist/gamelink.d.ts",
       "import": "./dist/gamelink.js",
       "require": "./dist/gamelink.cjs"
     }
