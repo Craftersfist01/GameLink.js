@@ -316,14 +316,15 @@ export class MeshCrdtSync {
   }
 
   private async publishDeltaNow(): Promise<void> {
-    if (this.closed || this.room.playerIds.length === 0) return;
+    if (this.closed) return;
     try {
       const current = this.buildSnapshot();
       this.assertStateSize(current);
+      if (this.options.persistSnapshot) await this.persistSnapshot(current);
+      if (this.room.playerIds.length === 0) return;
       const previous = this.lastPublishedSnapshot ?? { version: 1 as const, gameId: current.gameId, roomId: current.roomId, counters: {}, sets: {} };
       const delta = this.createDelta(current, previous);
       if (Object.keys(delta.counters).length === 0 && Object.keys(delta.sets).length === 0) return;
-      if (this.options.persistSnapshot) await this.persistSnapshot(current);
       const frame: MeshCrdtFrame = { version: 1, id: createId(), originId: this.room.options.localPlayerId, path: [this.room.options.localPlayerId], state: delta, kind: "delta" };
       await this.signFrame(frame);
       this.remember(frame.originId, frame.id);
@@ -336,11 +337,12 @@ export class MeshCrdtSync {
   }
 
   private async publishSnapshotNow(): Promise<void> {
-    if (this.closed || this.room.playerIds.length === 0) return;
+    if (this.closed) return;
     try {
       const state = this.buildSnapshot();
       this.assertStateSize(state);
       if (this.options.persistSnapshot) await this.persistSnapshot(state);
+      if (this.room.playerIds.length === 0) return;
       const frame: MeshCrdtFrame = { version: 1, id: createId(), originId: this.room.options.localPlayerId, path: [this.room.options.localPlayerId], state };
       await this.signFrame(frame);
       this.remember(frame.originId, frame.id);
