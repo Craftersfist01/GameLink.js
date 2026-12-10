@@ -122,13 +122,7 @@ describe("PeerConnection", () => {
 
   it("rejects a signal for another room and enforces outgoing signal limits", async () => {
     setup();
-    const peer = new PeerConnection({
-      gameId: "game",
-      roomId: "room",
-      playerId: "guest",
-      maxSignalBytes: 32
-    });
-
+    const peer = new PeerConnection({ gameId: "game", roomId: "room", playerId: "guest" });
     await expect(peer.acceptOffer(JSON.stringify({
       protocol: "gamelink",
       version: 1,
@@ -137,8 +131,16 @@ describe("PeerConnection", () => {
       type: "offer",
       sdp: "sdp"
     }))).rejects.toThrow("different game or room");
-    await expect(peer.createOffer()).rejects.toThrow("maximum size");
     peer.close();
+
+    const limitedPeer = new PeerConnection({
+      gameId: "game",
+      roomId: "room",
+      playerId: "guest",
+      maxSignalBytes: 32
+    });
+    await expect(limitedPeer.createOffer()).rejects.toThrow("maximum size");
+    limitedPeer.close();
   });
 
   it("rejects sending before the channel is open and after close", () => {
