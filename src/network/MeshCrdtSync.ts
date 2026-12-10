@@ -326,7 +326,7 @@ export class MeshCrdtSync {
       const delta = this.createDelta(current, previous);
       if (Object.keys(delta.counters).length === 0 && Object.keys(delta.sets).length === 0) return;
       const frame: MeshCrdtFrame = { version: 1, id: createId(), originId: this.room.options.localPlayerId, path: [this.room.options.localPlayerId], state: delta, kind: "delta" };
-      await this.signFrame(frame);
+      if (this.options.signPayload) await this.signFrame(frame);
       this.remember(frame.originId, frame.id);
       this.forward(frame, undefined);
       this.lastPublishedSnapshot = current;
@@ -344,7 +344,7 @@ export class MeshCrdtSync {
       if (this.options.persistSnapshot) await this.persistSnapshot(state);
       if (this.room.playerIds.length === 0) return;
       const frame: MeshCrdtFrame = { version: 1, id: createId(), originId: this.room.options.localPlayerId, path: [this.room.options.localPlayerId], state };
-      await this.signFrame(frame);
+      if (this.options.signPayload) await this.signFrame(frame);
       this.remember(frame.originId, frame.id);
       this.forward(frame, undefined);
       this.lastPublishedSnapshot = state;
