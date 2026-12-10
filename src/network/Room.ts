@@ -80,6 +80,9 @@ export class Room {
     if (connection.playerId !== this.options.localPlayerId) {
       throw new Error("PeerConnection playerId must match the room's localPlayerId.");
     }
+    if (connection.connectionState === "closed") {
+      throw new Error("Cannot attach a closed PeerConnection.");
+    }
     if (this.peers.has(remotePlayerId)) {
       throw new Error(`Player "${remotePlayerId}" is already attached to this room.`);
     }
@@ -103,6 +106,7 @@ export class Room {
     }));
     disposers.push(connection.on("statechange", state => {
       this.events.emit("statechange", { playerId: remotePlayerId, state });
+      if (state === "closed") this.removePeer(remotePlayerId, false);
     }));
     disposers.push(connection.on("error", ({ error }) => {
       this.events.emit("error", { playerId: remotePlayerId, error });
