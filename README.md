@@ -20,6 +20,7 @@ GameLink.js provides a consistent foundation for local persistence and browser-g
 - Separate reliable/ordered and unreliable/unordered data channels.
 - Application-level acknowledgements for reliable messages.
 - Bounded retransmissions, pending-ACK queue limits and delivery-failure events.
+- Persistent reliable outbox with replay after a new peer connection is established.
 - Versioned and size-limited message envelopes.
 - Game and room scope validation.
 - Bounded duplicate filtering and backpressure checks.
@@ -174,7 +175,30 @@ guest.send("hello", { text: "Hi!" });
 
 Reliable messages receive a GameLink-level ACK and are retransmitted up to a bounded retry limit. Defaults are a 2-second ACK timeout, 3 retries and 256 messages awaiting acknowledgement. Tune these with `ackTimeoutMs`, `maxRetries` and `maxPendingAcks` in `PeerConnectionOptions`. Applications should observe `messageacknowledged` and `messagedeliveryfailed`.
 
-An ACK means the remote GameLink transport accepted the message envelope. It does not prove that the remote game processed the message or that its payload was valid for the game. ACK tracking and retries exist only for the lifetime of the current peer connection; messages are not persisted or replayed after a disconnect. The unreliable channel intentionally has no ACK/retry guarantee.
+An ACK means the remote GameLink transport accepted the message envelope. It does not prove that the remote game processed the message or that its payload was valid for the game. The built-in ACK tracking on a single peer is session-scoped. Use `ReliableOutbox` when messages must survive disconnects or page reloads. The unreliable channel intentionally has no ACK/retry guarantee.
+
+### Durable reliable messages
+
+```ts
+import { ReliableOutbox } from "./src";
+
+const outbox = new ReliableOutbox(game.db, {
+  gameId: "my-game",
+  roomId: "room-1"
+});
+
+// Persists before sending. It remains queued if no peer is currently ready.
+await outbox.enqueue("round-finished", { score: 120 });
+
+// Attach after the offer/answer handshake. Queued entries replay when both
+// data channels are open and are removed only after a transport ACK.
+await outbox.attach(peer);
+
+// Keep the database open across page reloads; close only the outbox listeners.
+outbox.close();
+```
+
+The outbox uses IndexedDB when the GameLink database uses its default browser adapter. Defaults are 1000 queued entries, 64 KiB per entry and 64 messages in flight. Configure `maxEntries`, `maxEntryBytes` and `maxInFlight` to tune these bounds. On reconnect, create a new `PeerConnection` and attach it to the same outbox. Replay is at-least-once: a peer may have processed a message before its ACK was lost. Make message handlers idempotent when duplicates would be harmful. The outbox does not itself create signaling or reconnect peers; that is a separate layer.
 
 The SDK returns signaling strings; the application supplies the QR encoder or signaling transport. ICE gathering is non-trickle, so large SDP strings may not fit in a QR code.
 
@@ -233,7 +257,7 @@ The current implementation does not provide cryptographic peer identity or authe
 The following items are **not implemented as complete features** in the current version:
 
 - Room discovery, invitations, matchmaking, lobby and player presence.
-- Automatic reconnect and durable message replay across sessions.
+- Automatic peer reconnection and signaling recovery.
 - Shared-state synchronization, snapshots, operation logs and conflict handling.
 - Production signaling service and TURN deployment.
 - Cryptographic peer authentication.
