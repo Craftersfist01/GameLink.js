@@ -10,11 +10,12 @@ The current development branch includes:
 - GameLink lifecycle and typed events.
 - Memory and IndexedDB storage adapters with a typed collection facade.
 - A one-to-one WebRTC peer primitive with offer/answer signaling.
+- A host-side room container for attaching peers, sending direct messages and broadcasting to attached peers.
 - Separate reliable and unreliable data channels.
 - Versioned, size-limited message envelopes and basic backpressure checks.
 - Unit tests for local storage, lifecycle and protocol validation.
 
-Still outstanding: QR image generation, room/lobby management, ACK/retry/deduplication, reconnect, state synchronization, game services, signaling/TURN deployment and real-device browser testing. This is not yet a production-ready multiplayer SDK.
+Still outstanding: QR image generation, room discovery/invitations/lobby and player presence, ACK/retry/deduplication, reconnect, state synchronization, game services, signaling/TURN deployment and real-device browser testing. This is not yet a production-ready multiplayer SDK.
 
 ## Installation
 
@@ -81,6 +82,19 @@ guest.send("hello", { text: "Hi!" });
 ```
 
 The SDK returns signaling strings; the application supplies the QR encoder or signaling transport. ICE gathering is non-trickle, so large SDP strings may not fit in a QR code.
+
+Once each peer has been negotiated, attach it to a host-side `Room` to manage a small group:
+
+```ts
+import { Room } from "./src";
+const room = new Room({ gameId: "my-game", roomId: "room-1", localPlayerId: "host", maxPeers: 4 });
+room.attachPeer("guest-1", guestPeer);
+room.on("message", ({ playerId, message }) => console.log(playerId, message));
+room.broadcast("round-start", { round: 1 });
+room.close();
+```
+
+`Room` manages already-connected peers only; it is not a matchmaking, invitation, authentication or reconnect service. See [Current API](./docs/API.md) for the full contract.
 
 ## Planned milestones
 
