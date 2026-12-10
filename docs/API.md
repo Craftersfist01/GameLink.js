@@ -73,6 +73,8 @@ peer.close();
 - `maxSignalBytes`: maximum incoming offer/answer text size; defaults to 128 KiB.
 - `maxBufferedAmount`: buffered amount above which send is rejected; defaults to 1 MiB.
 - `iceGatheringTimeoutMs`: timeout for non-trickle ICE gathering; defaults to 15 seconds.
+- `maxRememberedMessageIds`: maximum number of received message IDs retained for duplicate filtering; defaults to 4096.
+- `messageIdTtlMs`: how long received message IDs are retained; defaults to 5 minutes.
 
 Offer/answer strings are scoped to the configured game and room. The application must transfer them, for example with a QR encoder. This library does not currently generate QR images.
 
@@ -80,7 +82,7 @@ Two data channels are created by the offerer:
 - `reliable`: ordered and retransmitted by WebRTC.
 - `unreliable`: unordered and configured with zero retransmissions; messages may be lost.
 
-`send()` returns a message ID. It does not mean the other game has processed the message. There is no application ACK, retry, deduplication or persistence across disconnects yet.
+`send()` returns a message ID. It does not mean the other game has processed the message. Duplicate message IDs are filtered in a bounded in-memory cache (default: 4096 IDs for 5 minutes). There is no application ACK, retry or persistence across disconnects yet; the deduplication cache is cleared when the peer closes.
 
 ## Room peer management
 
