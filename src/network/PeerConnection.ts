@@ -31,6 +31,8 @@ export interface PeerConnectionOptions {
 export interface PeerConnectionEvents {
   message: MessageEnvelope;
   statechange: RTCPeerConnectionState;
+  /** Emitted once both reliable and unreliable data channels are open. */
+  channelsready: undefined;
   messageacknowledged: { messageId: string };
   messagedeliveryfailed: { messageId: string; error: Error };
   error: { error: Error };
@@ -69,6 +71,7 @@ export class PeerConnection {
   private unreliable: RTCDataChannel | undefined;
   private sequence = 0;
   private closed = false;
+  private channelsReadyEmitted = false;
   private readonly receivedMessageIds = new Map<string, number>();
   private readonly pendingReliable = new Map<string, PendingReliableMessage>();
 
@@ -130,6 +133,11 @@ export class PeerConnection {
 
   get signalingState(): RTCSignalingState {
     return this.peer.signalingState;
+  }
+
+  /** True when both GameLink data channels can send. */
+  get isReady(): boolean {
+    return this.reliable?.readyState === "open" && this.unreliable?.readyState === "open";
   }
 
   get pendingAcknowledgementCount(): number {
@@ -292,6 +300,16 @@ export class PeerConnection {
     this.attachDataChannel(event.channel);
   };
 
+  private readonly handleChannelOpen = (): void => {
+    this.notifyChannelsReady();
+  };
+
+  private notifyChannelsReady(): void {
+    if (this.channelsReadyEmitted || !this.isReady) return;
+    this.channelsReadyEmitted = true;
+    this.events.emit("channelsready", undefined);
+  }
+
   private createDataChannels(): void {
     if (this.reliable || this.unreliable) return;
     this.reliable = this.peer.createDataChannel(RELIABLE_CHANNEL, { ordered: true });
@@ -313,6 +331,8 @@ export class PeerConnection {
     }
 
     channel.addEventListener("message", event => this.handleMessage(event, channel));
+    channel.addEventListener("open", this.handleChannelOpen);
+    this.notifyChannelsReady();
     channel.addEventListener("error", () => {
       this.emitError(new Error(`WebRTC data channel error: ${channel.label}`));
     });
