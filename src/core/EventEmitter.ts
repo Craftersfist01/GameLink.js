@@ -14,7 +14,7 @@ export class EventEmitter<Events extends object = Record<string, unknown>> {
   }
 
   once<K extends keyof Events>(event: K, listener: EventListener<Events[K]>): () => void {
-    let dispose = () => undefined;
+    let dispose: () => void = () => {};
     dispose = this.on(event, payload => {
       dispose();
       listener(payload);
