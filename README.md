@@ -2,35 +2,68 @@
 
 **A modular, framework-agnostic SDK for browser games.**
 
-GameLink.js provides a consistent foundation for local persistence and browser-game infrastructure. The project is developed in testable milestones; planned functionality is not presented as complete until browser behavior has been verified.
+GameLink.js provides a consistent foundation for local persistence and browser-game networking. Its current implementation focuses on typed lifecycle events, local storage, WebRTC peer connections, host-side room management and a browser-based QR pairing demo.
 
-## Development status
+> **Development status:** The core features described below are implemented and covered by the repository's current checks. The project is still under active development and is not yet a production-ready multiplayer platform. See [Planned work](#planned-work) for functionality that is not implemented yet.
 
-The current development branch includes:
-- GameLink lifecycle and typed events.
-- Memory and IndexedDB storage adapters with a typed collection facade.
-- A one-to-one WebRTC peer primitive with offer/answer signaling.
-- A host-side room container for attaching peers, sending direct messages and broadcasting to attached peers.
-- Separate reliable and unreliable data channels.
-- Versioned, size-limited message envelopes, bounded duplicate filtering and backpressure checks.
-- Unit tests for local storage, lifecycle and protocol validation.
+## Features
 
-A browser demo now exercises QR offer/answer pairing between two devices and sends chat messages over the resulting WebRTC data channel. The SDK core still leaves QR encoding/scanning to applications. Still outstanding: room discovery/invitations/lobby and player presence, application ACK/retry, reconnect, state synchronization, game services, production signaling/TURN deployment and real-device browser testing. This is not yet a production-ready multiplayer SDK.
+### Core and storage
+- GameLink lifecycle management and typed events.
+- Memory and IndexedDB storage adapters.
+- Typed collection API: `get`, `set`, `delete`, `getAll` and `clear`.
+
+### Peer networking
+- One-to-one WebRTC `PeerConnection` with offer/answer signaling.
+- Separate reliable/ordered and unreliable/unordered data channels.
+- Versioned and size-limited message envelopes.
+- Game and room scope validation.
+- Bounded duplicate filtering and backpressure checks.
+
+### Rooms
+- Host-side `Room` container for already-negotiated peers.
+- Attach and remove peers, send direct messages and broadcast messages.
+- Peer cleanup and room lifecycle handling.
+
+### Browser demo
+- QR-based manual offer/answer exchange between two devices.
+- Camera scanning and QR generation in the example application.
+- Bidirectional chat over the established WebRTC data channel.
+- Copy/paste fallback for signaling data.
 
 ## Installation
 
-The package is not yet published to npm. For development:
+The package is not published to npm yet. Clone the repository to work with the current source:
 
 ```sh
 git clone https://github.com/Craftersfist01/GameLink.js.git
 cd GameLink.js
 npm install
+```
+
+## Development
+
+Run the library checks:
+
+```sh
 npm run typecheck
 npm test
 npm run build
 ```
 
-## Quick start
+Run and check the QR pairing demo:
+
+```sh
+npm run dev:demo
+npm run typecheck:demo
+npm run build:demo
+```
+
+The Vite demo is served on port `4173`. The static demo build is written to `examples/pairing-demo/dist`.
+
+## Quick start: local data
+
+The following example illustrates the current typed collection API:
 
 ```ts
 import { GameLink } from "./src";
@@ -47,13 +80,21 @@ const game = new GameLink({
 });
 
 await game.init();
+
 const players = game.db.collection<Player>("players");
 await players.set("p1", { name: "Ada", score: 0 });
+
 const player = await players.get("p1");
+console.log(player);
+
 await game.destroy();
 ```
 
-## WebRTC peer handshake
+Use the memory adapter when persistence across page reloads is not required. IndexedDB is intended for browser-local persistence.
+
+## Quick start: WebRTC peer connection
+
+A peer connection uses an offer/answer exchange. The application is responsible for transferring the signaling strings between devices.
 
 ```ts
 import { PeerConnection } from "./src";
@@ -64,8 +105,9 @@ const host = new PeerConnection({
   playerId: "host",
   iceServers: [{ urls: "stun:stun.example.org:3478" }]
 });
+
 const offer = await host.createOffer();
-// Transfer offer to the other device, for example using a QR encoder.
+// Transfer the offer to the guest, for example with a QR code.
 
 const guest = new PeerConnection({
   gameId: "my-game",
@@ -73,61 +115,95 @@ const guest = new PeerConnection({
   playerId: "guest",
   iceServers: [{ urls: "stun:stun.example.org:3478" }]
 });
+
 const answer = await guest.acceptOffer(offer);
-// Transfer answer back to the host.
+// Transfer the answer back to the host.
 await host.acceptAnswer(answer);
 
-host.on("message", message => console.log(message.type, message.payload));
+host.on("message", message => {
+  console.log(message.type, message.payload);
+});
+
 guest.send("hello", { text: "Hi!" });
 ```
 
-The SDK returns signaling strings; the application supplies the QR encoder or signaling transport. ICE gathering is non-trickle, so large SDP strings may not fit in a QR code.
+The example uses non-trickle ICE gathering: the signaling description is returned after ICE gathering completes. Depending on the network, the resulting signaling text can be too large for a QR code. The application can use copy/paste or another signaling transport instead.
 
-Once each peer has been negotiated, attach it to a host-side `Room` to manage a small group:
+## Room management
+
+A `Room` manages peers after their WebRTC connections have been negotiated. It provides host-side peer management and message routing; it does not discover or connect players by itself.
 
 ```ts
 import { Room } from "./src";
-const room = new Room({ gameId: "my-game", roomId: "room-1", localPlayerId: "host", maxPeers: 4 });
+
+const room = new Room({
+  gameId: "my-game",
+  roomId: "room-1",
+  localPlayerId: "host",
+  maxPeers: 4
+});
+
+// Attach a PeerConnection after its handshake is complete.
 room.attachPeer("guest-1", guestPeer);
-room.on("message", ({ playerId, message }) => console.log(playerId, message));
+
+room.on("message", ({ playerId, message }) => {
+  console.log(playerId, message);
+});
+
 room.broadcast("round-start", { round: 1 });
 room.close();
 ```
 
-`Room` manages already-connected peers only; it is not a matchmaking, invitation, authentication or reconnect service. See [Current API](./docs/API.md) for the full contract.
+See [Current API](./docs/API.md) for the exact public API and behavior.
 
 ## Two-device QR pairing demo
 
-A working browser example is included in `examples/pairing-demo`. It demonstrates a complete manual signaling round-trip:
+The example in `examples/pairing-demo` demonstrates manual signaling between two browser devices.
 
-1. On device A, run `npm run dev:demo` and create an offer.
-2. On device B, open the demo over HTTPS, scan device A's offer QR code and create an answer.
-3. On device A, scan device B's answer QR code.
-4. Once WebRTC reports `connected`, send chat messages in either direction.
+1. Start the demo and open it on device A.
+2. On device A, create an offer. The page displays the offer as a QR code.
+3. Open the demo on device B and scan device A's offer.
+4. Device B creates an answer and displays it as a QR code.
+5. Scan the answer with device A.
+6. After the WebRTC connection reports `connected`, exchange chat messages.
 
-The page also offers copy/paste fields when a signal is too large for a reliable QR code. Both devices need camera permission to scan the other device's code. Camera access requires a secure context: use `localhost` for local single-device development or serve the demo through HTTPS for two physical devices. A normal HTTP LAN address does not grant camera access in most browsers.
+Start the development server with:
 
-The example uses a public STUN endpoint for demonstration only. Some networks require a TURN relay and will not connect with STUN alone. The offer and answer are not authenticated; only exchange them with the intended device.
+```sh
+npm run dev:demo
+```
 
-- `npm run dev:demo`: start the Vite development server on port 4173.
-- `npm run typecheck:demo`: type-check the example and imported SDK source.
-- `npm run build:demo`: build the static demo into `examples/pairing-demo/dist`.
+The demo also provides copy/paste fields if the signaling text is too large or QR scanning is inconvenient.
 
-## Planned milestones
+### Camera and network requirements
 
-1. **Local data:** schema migrations, indexes, atomic local transactions, import/export and browser tests.
-2. **Transport:** browser integration tests, improved diagnostics and connection lifecycle.
-3. **Pairing and rooms:** QR workflow, room lifecycle, player presence and lobby.
-4. **Reliability:** ACK policy, deduplication, reconnect, snapshots and operation-log synchronization.
-5. **Game services:** chat, teams, turns, timers and score helpers.
-6. **Hybrid networking:** optional signaling service, TURN deployment guide and authoritative backend example.
-7. **1.0:** cross-browser/device tests, security review, stable API and tagged release.
+- Camera access requires a secure browser context. Use `localhost` for local development on one device or serve the demo over HTTPS when using physical devices.
+- A plain HTTP LAN address generally does not grant camera access.
+- The demo configures a public STUN service for demonstration. STUN is not a relay; some networks require a TURN server and will fail without one.
+- QR offer/answer exchange does not authenticate the other peer. Only exchange signaling data with the intended device.
 
-## Network and trust limitations
+## Network and security boundaries
 
-WebRTC needs signaling to exchange connection descriptions. QR can transport this information manually for small sessions, but it does not bypass NAT or firewalls. STUN helps discover paths; TURN relays traffic when direct connectivity fails. Some networks require TURN.
+WebRTC requires a signaling step to exchange connection descriptions. QR codes provide one manual way to transfer this information; they do not bypass NAT, firewalls or restrictive network policies.
 
-A peer-to-peer host is not a trusted authority. Competitive scores, purchases and global rankings need server-side validation. Browser tabs may be suspended in the background, especially on iPadOS.
+A peer-to-peer host is not a trusted authority. Do not rely on client-controlled game state for competitive scores, purchases, rankings or other valuable outcomes. Those require server-side validation and an appropriate authoritative backend.
+
+The current implementation does not provide cryptographic peer identity or authentication. Treat incoming peer data as untrusted input and validate it in your application. Browser tabs may also be throttled or suspended in the background, particularly on mobile devices.
+
+## Planned work
+
+The following items are **not implemented as complete features** in the current version:
+
+- Room discovery, invitations, matchmaking, lobby and player presence.
+- Application-level acknowledgements, retry policy and automatic reconnect.
+- Shared-state synchronization, snapshots, operation logs and conflict handling.
+- Production signaling service and TURN deployment.
+- Cryptographic peer authentication.
+- Broader real-device and cross-browser validation, including restrictive NAT environments.
+- IndexedDB indexes, schema migrations, atomic transactions and browser integration tests.
+- npm package publication and a production-stable 1.0 API.
+
+These are possible future milestones, not capabilities to assume are available today.
 
 ## Documentation
 
