@@ -78,14 +78,14 @@ describe("PeerConnection", () => {
     FakeRTCPeerConnection.instances = [];
   });
 
-  function setup(): FakeRTCPeerConnection {
+  function setup(): void {
     vi.stubGlobal("RTCPeerConnection", FakeRTCPeerConnection);
-    return FakeRTCPeerConnection.instances[0] ?? new FakeRTCPeerConnection();
   }
 
   it("creates a scoped offer and opens the two expected channels", async () => {
-    const nativePeer = setup();
+    setup();
     const peer = new PeerConnection({ gameId: "game", roomId: "room", playerId: "host" });
+    const nativePeer = FakeRTCPeerConnection.instances.at(-1)!;
 
     const offer = parseSignal(await peer.createOffer());
     expect(offer).toMatchObject({ type: "offer", gameId: "game", roomId: "room" });
@@ -97,8 +97,9 @@ describe("PeerConnection", () => {
   });
 
   it("sends a versioned message over the selected channel", async () => {
-    const nativePeer = setup();
+    setup();
     const peer = new PeerConnection({ gameId: "game", roomId: "room", playerId: "host" });
+    const nativePeer = FakeRTCPeerConnection.instances.at(-1)!;
     await peer.createOffer();
 
     const id = peer.send("chat", { text: "hello" });
@@ -152,16 +153,17 @@ describe("PeerConnection", () => {
   });
 
   it("cancels ICE gathering promptly when the peer is closed", async () => {
-    const nativePeer = setup();
-    nativePeer.gatherOnSetLocal = false;
+    setup();
     const peer = new PeerConnection({
       gameId: "game",
       roomId: "room",
       playerId: "host",
       iceGatheringTimeoutMs: 10000
     });
+    const nativePeer = FakeRTCPeerConnection.instances.at(-1)!;
+    nativePeer.gatherOnSetLocal = false;
     const pending = peer.createOffer();
-    await Promise.resolve();
+    await new Promise(resolve => setTimeout(resolve, 0));
     peer.close();
     await expect(pending).rejects.toThrow("closed during ICE gathering");
   });
