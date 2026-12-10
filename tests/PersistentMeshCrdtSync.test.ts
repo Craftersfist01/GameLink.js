@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Database } from "../src/database/Database";
+import { EventEmitter } from "../src/core/EventEmitter";
 import { PersistentMeshCrdtSync } from "../src/network/PersistentMeshCrdtSync";
 import type { RoomEvents, RoomOptions } from "../src/network/Room";
 
