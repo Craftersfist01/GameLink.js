@@ -17,6 +17,8 @@ export interface MeshCrdtFrame {
   originId: string;
   path: string[];
   state: MeshCrdtSnapshot;
+  /** Missing means a full snapshot for backwards compatibility. */
+  kind?: "snapshot" | "delta";
   signature?: string;
 }
 
@@ -97,6 +99,8 @@ export class MeshCrdtSync {
   private readonly sets = new Map<string, ORSet<unknown>>();
   private readonly seen = new Map<string, true>();
   private readonly unsubscribers: Array<() => void> = [];
+  private lastPublishedSnapshot?: MeshCrdtSnapshot;
+  private publishTail: Promise<void> = Promise.resolve();
   private closed = false;
   private readonly maxHops: number;
   private readonly maxSeenFrames: number;
@@ -161,7 +165,7 @@ export class MeshCrdtSync {
       this.assertStructureCapacity(this.counters.size + this.sets.size + 1);
       counter = new GCounter(this.room.options.localPlayerId, () => {
         this.events.emit("change", { kind: "counter", name, value: counter!.value, source: "local" });
-        void this.publishAsync().catch(error => this.emitError(undefined, error));
+        void this.publishDeltaAsync().catch(error => this.emitError(undefined, error));
       }, this.maxCounterActors);
       this.counters.set(name, counter);
     }
@@ -177,7 +181,7 @@ export class MeshCrdtSync {
       this.assertStructureCapacity(this.counters.size + this.sets.size + 1);
       set = new ORSet<unknown>(this.room.options.localPlayerId, () => {
         this.events.emit("change", { kind: "set", name, value: set!.values(), source: "local" });
-        void this.publishAsync().catch(error => this.emitError(undefined, error));
+        void this.publishDeltaAsync().catch(error => this.emitError(undefined, error));
       }, this.maxSetEntries, this.maxSetTags);
       this.sets.set(name, set);
     }
@@ -197,6 +201,7 @@ export class MeshCrdtSync {
     this.assertOpen();
     const parsed = this.validateSnapshot(input);
     this.mergeSnapshot(parsed, "remote");
+    void this.publishDeltaAsync().catch(error => this.emitError(undefined, error));
     if (this.options.persistSnapshot) {
       void this.persistCurrentState().catch(error => this.emitError(undefined, error));
     }
@@ -210,7 +215,7 @@ export class MeshCrdtSync {
   /** Broadcast current state; await completion of any configured signing operation. */
   async syncNow(): Promise<void> {
     this.assertOpen();
-    await this.publishAsync();
+    await this.publishSnapshotAsync();
   }
 
   /** Remove listeners; the Room and its PeerConnections remain open. */
