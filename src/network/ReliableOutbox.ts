@@ -1,6 +1,6 @@
 import { Database } from "../database/Database";
-import { EventEmitter } from "../core/EventEmitter";
-import { PeerConnection } from "./PeerConnection";
+import type { Collection } from "../database/Collection";
+import type { PeerConnection } from "./PeerConnection";
 
 export interface ReliableOutboxOptions {
   /** Logical game scope for entries stored in this outbox. */
@@ -46,7 +46,7 @@ function createId(): string {
  * idempotent when duplicate processing would be harmful.
  */
 export class ReliableOutbox {
-  private readonly entries;
+  private readonly entries: Collection<ReliableOutboxEntry>;
   private readonly collectionName: string;
   private peer: PeerConnection | undefined;
   private unsubscribeAck: (() => void) | undefined;
