@@ -56,6 +56,16 @@ G-Counter and OR-Set are state-based CRDTs: their merge operations are associati
 
 Mesh gossip sends incremental deltas after local changes and full snapshots to newly ready peers or when syncNow() is called. Deltas are CRDT joins, so duplicate or reordered delivery is safe. Mesh forwarding relays through the Room graph, but it does not discover peers or establish WebRTC connections.
 
+To compact OR-Set tombstones, pass a stable vector maintained by your application:
+
+```ts
+const ready = mesh.set<string>("readyPlayers");
+// Only use a watermark after every replica that may rejoin has acknowledged it.
+ready.compact({ "player-a": 42, "player-b": 17 });
+```
+
+This compresses eligible remove-tags into actor sequence ranges. Those ranges still reject delayed adds from older replicas. GameLink does not track replica membership or calculate safe watermarks for you.
+
 Security is application-configured. `requireSignatures` should be enabled with cryptographic `signPayload` and `verifyPayload` implementations and trusted public-key distribution. Signatures authenticate the original frame; they do not encrypt it or make an untrusted game host authoritative. Without signature verification and peer authorization, connected peers must be treated as untrusted.
 
 ### Durable multi-peer CRDT state
