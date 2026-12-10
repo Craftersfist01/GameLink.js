@@ -89,7 +89,7 @@ A feature is done only when its public contract is documented, behavior is teste
 1. Local data: migration fixtures, import/export and IndexedDB browser integration tests.
 2. Transport: browser integration tests, signaling-size strategy, improved diagnostics and lifecycle.
 3. Pairing/rooms: production signaling transport, secure peer identity, room lifecycle, invitations and lobby (a QR-based manual demo already exists).
-4. Reliability and synchronization: ACK policy, bounded retries, a persistent at-least-once message outbox, application-signaled reconnect, and one-peer snapshot/operation synchronization are implemented; next are durable sync storage, multi-peer replication and stronger authority/merge models.
+4. Reliability and synchronization: ACK policy, bounded retries, a persistent at-least-once message outbox, application-signaled reconnect, one-peer snapshot/operation synchronization and bounded multi-peer G-Counter/OR-Set gossip are implemented; next are durable CRDT storage, tombstone compaction, compact deltas and server authority.
 5. Game services: chat, teams, turns, timers and score helpers.
 6. Hybrid mode: signaling service, TURN deployment guide and authoritative backend example.
 7. 1.0: cross-browser/device testing, security review, stable API and tagged release.
