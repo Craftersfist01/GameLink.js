@@ -31,7 +31,7 @@ Repository: https://github.com/Craftersfist01/GameLink.js
 - One-to-one WebRTC peer connection with offer/answer signaling.
 - Host-side Room container for attaching existing peers, validating claimed sender IDs, direct sends and broadcasts.
 - Separate ordered/reliable and unordered/unreliable data channels.
-- Versioned message envelope, game/room scope validation, size limits and a buffered-amount guard.
+- Versioned message envelope, game/room scope validation, size limits, bounded duplicate filtering and a buffered-amount guard.
 - Unit tests for local storage, lifecycle and signaling/message protocol validation.
 
 ## Not implemented or not yet production-verified
@@ -39,7 +39,7 @@ Repository: https://github.com/Craftersfist01/GameLink.js
 - QR image creation and full device-to-device QR workflow.
 - Room discovery/invitations; current Room only coordinates already-negotiated peer connections.
 - Room directory/discovery, invitation flow, lobby and player presence.
-- ACK tracking, retries, deduplication and reconnect.
+- Application ACK tracking, retries and reconnect (transport-level duplicate message IDs are filtered in a bounded cache).
 - Shared synchronization, operation log, snapshots and conflict handling.
 - IndexedDB indexes, migrations, atomic transactions and browser integration tests.
 - Signaling server, TURN deployment and authoritative backend.
