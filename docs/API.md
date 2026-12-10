@@ -251,6 +251,7 @@ mesh.close();
 Security options include `authorizePeer`, `authorizeOrigin`, `maxHops`, `maxSeenFrames`, `maxStateBytes`, actor/element/tag limits and optional asynchronous signature hooks. Set `requireSignatures: true` and provide real cryptographic sign/verify functions backed by trusted keys for authenticated origins. The SDK does not distribute keys. Signatures cover immutable frame content, while relay path metadata can change. WebRTC transport encryption is not a substitute for application-level identity.
 
 CRDT state is bounded and in-memory by default. OR-Set tombstones are retained to preserve remove semantics; there is no causal-stability garbage collector yet. G-Counters cannot decrement. Mesh gossip sends state snapshots, not compact deltas, and is intended for small game state.
+
 ## Room peer management
 
 A `Room` coordinates already-negotiated peer connections on the local host. It does not create invitations or discover players.
