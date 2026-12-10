@@ -56,6 +56,7 @@ export class ReconnectManager {
   private peer: PeerConnection;
   private unsubscribeState: (() => void) | undefined;
   private unsubscribeClose: (() => void) | undefined;
+  private unsubscribeChannelsReady: (() => void) | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private connectPromise: Promise<boolean> | undefined;
   private attempts = 0;
@@ -72,9 +73,7 @@ export class ReconnectManager {
         throw new RangeError(`${name} must be a positive safe integer.`);
       }
     }
-    if (options.maxDelayMs !== undefined
-      && options.initialDelayMs !== undefined
-      && options.maxDelayMs < options.initialDelayMs) {
+    if ((options.maxDelayMs ?? 15000) < (options.initialDelayMs ?? 500)) {
       throw new RangeError("maxDelayMs must be greater than or equal to initialDelayMs.");
     }
     const jitter = options.jitterRatio ?? 0.2;
@@ -129,6 +128,8 @@ export class ReconnectManager {
     this.unsubscribeClose?.();
     this.unsubscribeState = undefined;
     this.unsubscribeClose = undefined;
+    this.unsubscribeChannelsReady?.();
+    this.unsubscribeChannelsReady = undefined;
     this.options.outbox?.detach();
     this.peer.close();
     this.setStatus("closed");
@@ -138,6 +139,13 @@ export class ReconnectManager {
   private subscribe(peer: PeerConnection): void {
     this.unsubscribeState = peer.on("statechange", state => this.handlePeerState(state));
     this.unsubscribeClose = peer.on("close", () => this.handlePeerClosed());
+    this.unsubscribeChannelsReady = peer.on("channelsready", () => {
+      if (peer === this.peer && peer.connectionState === "connected") {
+        this.attempts = 0;
+        this.clearTimer();
+        this.setStatus("connected");
+      }
+    });
   }
 
   private readonly handlePeerState = (state: RTCPeerConnectionState): void => {
@@ -163,6 +171,7 @@ export class ReconnectManager {
     this.clearTimer();
     this.unsubscribeState?.();
     this.unsubscribeClose?.();
+    this.unsubscribeChannelsReady?.();
     this.options.outbox?.detach();
     this.setStatus("closed");
     this.events.removeAllListeners();
@@ -200,6 +209,7 @@ export class ReconnectManager {
     const attempt = ++this.attempts;
     const previousPeer = this.peer;
     this.setStatus("connecting");
+    let retryAfterFailure = false;
     this.connectPromise = this.options.connect({ attempt, previousPeer }).then(async nextPeer => {
       if (this.closed) {
         nextPeer.close();
@@ -219,8 +229,13 @@ export class ReconnectManager {
       }
 
       if (this.options.outbox) await this.options.outbox.attach(nextPeer);
+      if (this.closed) {
+        nextPeer.close();
+        return false;
+      }
       this.unsubscribeState?.();
       this.unsubscribeClose?.();
+      this.unsubscribeChannelsReady?.();
       this.peer = nextPeer;
       this.subscribe(nextPeer);
       previousPeer.close();
@@ -229,16 +244,18 @@ export class ReconnectManager {
       this.setStatus("connected");
       return true;
     }).catch(error => {
+      if (this.closed) return false;
       const normalized = toError(error);
       this.events.emit("reconnectfailed", { attempt, error: normalized });
       if (this.attempts >= (this.options.maxAttempts ?? 5)) {
         this.setStatus("exhausted");
       } else {
-        this.scheduleReconnect();
+        retryAfterFailure = true;
       }
       return false;
     }).finally(() => {
       this.connectPromise = undefined;
+      if (retryAfterFailure) this.scheduleReconnect();
     });
     return this.connectPromise;
   }
