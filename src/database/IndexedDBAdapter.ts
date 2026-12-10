@@ -204,14 +204,14 @@ export class IndexedDBAdapter implements DatabaseAdapter {
           const request = store.index("gamelink:collection").openCursor(collection);
           request.onsuccess = () => {
             const cursor = request.result;
-            if (!cursor) return;
+            if (!cursor) {
+              resolve();
+              return;
+            }
             cursor.delete();
             cursor.continue();
           };
           request.onerror = () => reject(request.error ?? new Error("IndexedDB cursor failed."));
-          request.addEventListener("success", () => {
-            if (request.result === null) resolve();
-          }, { once: true });
         });
       }
     };
