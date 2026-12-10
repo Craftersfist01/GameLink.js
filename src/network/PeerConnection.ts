@@ -11,6 +11,8 @@ export interface PeerConnectionOptions {
   maxSignalBytes?: number;
   maxBufferedAmount?: number;
   iceGatheringTimeoutMs?: number;
+  maxRememberedMessageIds?: number;
+  messageIdTtlMs?: number;
 }
 
 export interface PeerConnectionEvents {
@@ -41,6 +43,7 @@ export class PeerConnection {
   private unreliable: RTCDataChannel | undefined;
   private sequence = 0;
   private closed = false;
+  private readonly receivedMessageIds = new Map<string, number>();
 
   constructor(private readonly options: PeerConnectionOptions) {
     if (!options.gameId.trim()) throw new TypeError("gameId must not be empty.");
@@ -50,7 +53,9 @@ export class PeerConnection {
       maxMessageBytes: options.maxMessageBytes,
       maxSignalBytes: options.maxSignalBytes,
       maxBufferedAmount: options.maxBufferedAmount,
-      iceGatheringTimeoutMs: options.iceGatheringTimeoutMs
+      iceGatheringTimeoutMs: options.iceGatheringTimeoutMs,
+      maxRememberedMessageIds: options.maxRememberedMessageIds,
+      messageIdTtlMs: options.messageIdTtlMs
     })) {
       if (value !== undefined && (!Number.isSafeInteger(value) || value <= 0)) {
         throw new RangeError(`${name} must be a positive safe integer.`);
@@ -158,6 +163,7 @@ export class PeerConnection {
   send<T>(type: string, payload: T, delivery: DeliveryMode = "reliable"): string {
     this.assertOpen();
     if (!type.trim()) throw new TypeError("Message type must not be empty.");
+    if (payload === undefined) throw new TypeError("Message payload must not be undefined.");
 
     const channel = delivery === "reliable" ? this.reliable : this.unreliable;
     if (!channel || channel.readyState !== "open") {
@@ -267,6 +273,7 @@ export class PeerConnection {
       if (parsed.delivery !== (channel.label === RELIABLE_CHANNEL ? "reliable" : "unreliable")) {
         throw new Error("Message delivery mode does not match its data channel.");
       }
+      if (this.hasReceivedMessage(parsed.messageId)) return;
       this.events.emit("message", parsed);
     } catch (error) {
       this.emitError(error);
@@ -303,6 +310,30 @@ export class PeerConnection {
       this.peer.addEventListener("icegatheringstatechange", onChange);
       onChange();
     });
+  }
+
+  private hasReceivedMessage(messageId: string): boolean {
+    const now = Date.now();
+    const ttl = this.options.messageIdTtlMs ?? 5 * 60 * 1000;
+
+    // Entries are inserted in timestamp order, so expired IDs are always at the front.
+    const oldest = this.receivedMessageIds.entries().next();
+    let next = oldest;
+    while (!next.done && now - next.value[1] > ttl) {
+      this.receivedMessageIds.delete(next.value[0]);
+      next = this.receivedMessageIds.entries().next();
+    }
+
+    if (this.receivedMessageIds.has(messageId)) return true;
+    this.receivedMessageIds.set(messageId, now);
+
+    const maximum = this.options.maxRememberedMessageIds ?? 4096;
+    while (this.receivedMessageIds.size > maximum) {
+      const firstId = this.receivedMessageIds.keys().next().value as string | undefined;
+      if (firstId === undefined) break;
+      this.receivedMessageIds.delete(firstId);
+    }
+    return false;
   }
 
   private assertSignalScope(gameId: string, roomId: string): void {
