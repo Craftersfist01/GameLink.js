@@ -35,12 +35,14 @@ Repository: https://github.com/Craftersfist01/GameLink.js
 - Separate ordered/reliable and unordered/unreliable data channels.
 - Versioned message envelope, game/room scope validation, size limits, bounded duplicate filtering and a buffered-amount guard.
 - Application-level ACK frames for reliable messages, bounded retransmission, a capped pending-ACK queue and delivery success/failure events.
+- Persistent reliable outbox with bounded storage, ACK-based removal and replay after a replacement peer becomes ready.
+- Peer readiness signal when both reliable and unreliable data channels are open.
 - QR-based manual offer/answer browser demo.
 - Unit tests for local storage, lifecycle, signaling/message protocol, peer delivery and room behavior.
 
 ## Not implemented or not yet production-verified
 
-- Automatic reconnect, durable outbox and replay across sessions.
+- Automatic peer reconnection and signaling recovery; durable message outbox/replay is implemented but requires the application to establish and attach a replacement peer.
 - Room discovery/invitations/lobby and player presence; current Room only coordinates already-negotiated peer connections.
 - Shared synchronization, operation log, snapshots, delta transfer and conflict handling.
 - IndexedDB browser integration tests and broader upgrade/migration fixtures.
@@ -49,7 +51,7 @@ Repository: https://github.com/Craftersfist01/GameLink.js
 - Real-device testing across iPadOS Safari, desktop browsers and restrictive NATs.
 - npm package publication and production-stable 1.0 release.
 
-Do not claim the current peer primitive or pairing demo is a complete multiplayer system. The peer primitive represents one peer only. The demo manually transfers offer/answer strings using QR or copy/paste; it does not authenticate the other device. Application ACKs confirm transport receipt only; they do not prove game processing and are not durable across disconnects.
+Do not claim the current peer primitive or pairing demo is a complete multiplayer system. The peer primitive represents one peer only. The demo manually transfers offer/answer strings using QR or copy/paste; it does not authenticate the other device. Application ACKs confirm transport receipt only; they do not prove game processing. The optional outbox persists unacknowledged messages and replays them after the application establishes a new peer, with at-least-once semantics.
 
 ## Coding standards
 
@@ -85,7 +87,7 @@ A feature is done only when its public contract is documented, behavior is teste
 1. Local data: migration fixtures, import/export and IndexedDB browser integration tests.
 2. Transport: browser integration tests, signaling-size strategy, improved diagnostics and lifecycle.
 3. Pairing/rooms: production signaling transport, secure peer identity, room lifecycle, invitations and lobby (a QR-based manual demo already exists).
-4. Reliability: ACK policy and bounded retries are implemented; next are reconnect, durable operation replay, snapshots and operation-log synchronization.
+4. Reliability: ACK policy, bounded retries and a persistent at-least-once message outbox are implemented; next are automated reconnect/signaling recovery, snapshots and operation-log synchronization.
 5. Game services: chat, teams, turns, timers and score helpers.
 6. Hybrid mode: signaling service, TURN deployment guide and authoritative backend example.
 7. 1.0: cross-browser/device testing, security review, stable API and tagged release.

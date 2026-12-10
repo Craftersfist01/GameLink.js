@@ -97,6 +97,20 @@ describe("PeerConnection", () => {
     peer.close();
   });
 
+
+  it("announces readiness once both data channels are open", async () => {
+    setup();
+    const peer = new PeerConnection({ gameId: "game", roomId: "room", playerId: "host" });
+    const ready = vi.fn();
+    peer.on("channelsready", ready);
+
+    await peer.createOffer();
+
+    expect(peer.isReady).toBe(true);
+    expect(ready).toHaveBeenCalledTimes(1);
+    peer.close();
+  });
+
   it("sends a versioned message over the selected channel", async () => {
     setup();
     const peer = new PeerConnection({ gameId: "game", roomId: "room", playerId: "host" });
