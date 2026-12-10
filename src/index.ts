@@ -28,3 +28,5 @@ export { ReconnectManager } from "./network/ReconnectManager";
 export type { ReconnectManagerOptions, ReconnectManagerEvents, ReconnectContext, ReconnectStatus } from "./network/ReconnectManager";
 export type { ReliableOutboxOptions, ReliableOutboxEntry } from "./network/ReliableOutbox";
 export type { RoomOptions, RoomEvents, RoomBroadcastResult } from "./network/Room";
+export { StateSync } from "./network/StateSync";
+export type { StateSyncOptions, StateSyncEvents, SyncOperation, SyncRecord, SyncSnapshot } from "./network/StateSync";
