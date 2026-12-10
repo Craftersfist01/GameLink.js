@@ -65,6 +65,9 @@ function playerIdFrom(id: string): string {
 }
 
 function parsePairing(text: string): PairingEnvelope {
+  if (new TextEncoder().encode(text).byteLength > 160 * 1024) {
+    throw new RangeError("Die Kopplungsdaten überschreiten die erlaubte Größe.");
+  }
   let value: unknown;
   try {
     value = JSON.parse(text);
@@ -80,7 +83,7 @@ function parsePairing(text: string): PairingEnvelope {
     || item.version !== 1
     || (item.role !== "offer" && item.role !== "answer")
     || typeof item.fromPlayerId !== "string"
-    || !item.fromPlayerId.trim()
+    || !/^[a-zA-Z0-9_-]{1,32}$/.test(item.fromPlayerId)
     || typeof item.signal !== "string"
   ) {
     throw new TypeError("Ungültiges oder nicht unterstütztes GameLink-Kopplungsformat.");
@@ -89,7 +92,7 @@ function parsePairing(text: string): PairingEnvelope {
     if (typeof item.toPlayerId !== "string" || !item.toPlayerId.trim()) {
       throw new TypeError("Die Antwort enthält keine Ziel-Spieler-ID.");
     }
-    return item as PairingEnvelope;
+    return item as unknown as PairingEnvelope;
   }
   return item as PairingEnvelope;
 }
@@ -129,6 +132,7 @@ async function startScanner(
       decoded => {
         if (handled) return;
         handled = true;
+        container.hidden = true;
         void stopScanner();
         onDecoded(decoded);
       },
@@ -282,6 +286,7 @@ async function acceptHostAnswer(): Promise<void> {
     hostRoom.on("message", ({ playerId, message }) => showMessage("host-log", message, playerId));
     hostRoom.on("error", ({ error }) => status("host-status", error.message, "error"));
     hostRoom.attachPeer(pairing.fromPlayerId, hostPeer);
+    element<HTMLButtonElement>("host-send").disabled = hostPeer.connectionState !== "connected";
     status("host-status", "Antwort übernommen. Warte auf WebRTC-Verbindung …", "working");
   } catch (error) {
     status("host-status", error instanceof Error ? error.message : String(error), "error");
