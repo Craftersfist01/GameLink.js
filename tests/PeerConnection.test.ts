@@ -75,6 +75,7 @@ class FakeRTCPeerConnection extends EventTarget {
 describe("PeerConnection", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.useRealTimers();
     FakeRTCPeerConnection.instances = [];
   });
 
@@ -144,7 +145,7 @@ describe("PeerConnection", () => {
     limitedPeer.close();
   });
 
-  it("drops duplicate received message IDs", async () => {
+  it("acknowledges reliable messages and still filters duplicate delivery", async () => {
     setup();
     const peer = new PeerConnection({ gameId: "game", roomId: "room", playerId: "host" });
     const nativePeer = FakeRTCPeerConnection.instances.at(-1)!;
@@ -171,6 +172,75 @@ describe("PeerConnection", () => {
     channel.dispatchEvent(new MessageEvent("message", { data: encoded }));
 
     expect(received).toHaveBeenCalledTimes(1);
+    expect(channel.sent).toHaveLength(2);
+    expect(JSON.parse(channel.sent[0])).toMatchObject({
+      control: "ack",
+      messageId: "same-message",
+      senderId: "host",
+      recipientId: "guest"
+    });
+    peer.close();
+  });
+
+  it("clears pending reliable delivery when its acknowledgement arrives", async () => {
+    setup();
+    const peer = new PeerConnection({ gameId: "game", roomId: "room", playerId: "host" });
+    const nativePeer = FakeRTCPeerConnection.instances.at(-1)!;
+    await peer.createOffer();
+    const acknowledged = vi.fn();
+    peer.on("messageacknowledged", acknowledged);
+
+    const messageId = peer.send("chat", { text: "hello" });
+    expect(peer.pendingAcknowledgementCount).toBe(1);
+    nativePeer.channels[0].dispatchEvent(new MessageEvent("message", {
+      data: JSON.stringify({
+        protocol: "gamelink",
+        protocolVersion: 1,
+        control: "ack",
+        gameId: "game",
+        roomId: "room",
+        messageId,
+        senderId: "guest",
+        recipientId: "host"
+      })
+    }));
+
+    expect(peer.pendingAcknowledgementCount).toBe(0);
+    expect(acknowledged).toHaveBeenCalledWith({ messageId });
+    peer.close();
+  });
+
+  it("retries reliable messages a bounded number of times then reports failure", async () => {
+    setup();
+    vi.useFakeTimers();
+    const peer = new PeerConnection({
+      gameId: "game",
+      roomId: "room",
+      playerId: "host",
+      ackTimeoutMs: 50,
+      maxRetries: 2
+    });
+    const nativePeer = FakeRTCPeerConnection.instances.at(-1)!;
+    await peer.createOffer();
+    const failed = vi.fn();
+    peer.on("messagedeliveryfailed", failed);
+
+    const messageId = peer.send("chat", { text: "retry me" });
+    const channel = nativePeer.channels[0];
+    expect(channel.sent).toHaveLength(1);
+
+    await vi.advanceTimersByTimeAsync(50);
+    expect(channel.sent).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(channel.sent).toHaveLength(3);
+    await vi.advanceTimersByTimeAsync(50);
+
+    expect(channel.sent).toHaveLength(3);
+    expect(peer.pendingAcknowledgementCount).toBe(0);
+    expect(failed).toHaveBeenCalledWith(expect.objectContaining({
+      messageId,
+      error: expect.objectContaining({ message: expect.stringContaining("retry limit") })
+    }));
     peer.close();
   });
 

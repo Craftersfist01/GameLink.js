@@ -17,6 +17,18 @@ export interface MessageEnvelope<T = unknown> {
   payload: T;
 }
 
+/** Internal transport frame. It is never emitted as an application message. */
+export interface AcknowledgementFrame {
+  protocol: typeof GAME_LINK_PROTOCOL;
+  protocolVersion: typeof GAME_LINK_PROTOCOL_VERSION;
+  control: "ack";
+  gameId: string;
+  roomId: string;
+  messageId: string;
+  senderId: string;
+  recipientId: string;
+}
+
 export interface SignalDescription {
   protocol: typeof GAME_LINK_PROTOCOL;
   version: 1;
@@ -28,6 +40,19 @@ export interface SignalDescription {
 
 function isNonEmptyString(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
+}
+
+export function isAcknowledgementFrame(value: unknown): value is AcknowledgementFrame {
+  if (typeof value !== "object" || value === null) return false;
+  const item = value as Record<string, unknown>;
+  return item.protocol === GAME_LINK_PROTOCOL
+    && item.protocolVersion === GAME_LINK_PROTOCOL_VERSION
+    && item.control === "ack"
+    && isNonEmptyString(item.gameId)
+    && isNonEmptyString(item.roomId)
+    && isNonEmptyString(item.messageId)
+    && isNonEmptyString(item.senderId)
+    && isNonEmptyString(item.recipientId);
 }
 
 export function isMessageEnvelope(value: unknown): value is MessageEnvelope {

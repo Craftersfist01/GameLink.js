@@ -1,6 +1,6 @@
 # Current API
 
-This document describes only functionality implemented in the repository. Planned room and synchronization APIs are intentionally omitted.
+This document describes functionality implemented in the repository. Planned room discovery and shared-state synchronization APIs are intentionally omitted.
 
 ## GameLink lifecycle
 
@@ -47,6 +47,10 @@ const peer = new PeerConnection({
 
 peer.on("statechange", state => console.log(state));
 peer.on("message", message => console.log(message.type, message.payload));
+peer.on("messageacknowledged", ({ messageId }) => console.log("ACK", messageId));
+peer.on("messagedeliveryfailed", ({ messageId, error }) => {
+  console.error("Delivery failed", messageId, error);
+});
 peer.on("error", ({ error }) => console.error(error));
 
 // Initiating side:
@@ -60,7 +64,7 @@ const answerText = await peer.acceptOffer(offerText);
 // Initiating side:
 await peer.acceptAnswer(answerText);
 
-peer.send("player-ready", { ready: true });
+const messageId = peer.send("player-ready", { ready: true });
 peer.send("position", { x: 10, y: 20 }, "unreliable");
 peer.close();
 ```
@@ -75,14 +79,19 @@ peer.close();
 - `iceGatheringTimeoutMs`: timeout for non-trickle ICE gathering; defaults to 15 seconds.
 - `maxRememberedMessageIds`: maximum number of received message IDs retained for duplicate filtering; defaults to 4096.
 - `messageIdTtlMs`: how long received message IDs are retained; defaults to 5 minutes.
+- `ackTimeoutMs`: wait before retrying an unacknowledged reliable message; defaults to 2 seconds.
+- `maxRetries`: retransmissions after the initial reliable send; defaults to 3. Set to `0` to disable retries while retaining ACK reporting.
+- `maxPendingAcks`: maximum number of reliable messages awaiting ACK; defaults to 256.
 
 Offer/answer strings are scoped to the configured game and room. The SDK core does not generate or scan QR images; the companion browser example in `examples/pairing-demo` demonstrates QR generation, camera scanning and a complete offer/answer round-trip.
 
 Two data channels are created by the offerer:
-- `reliable`: ordered and retransmitted by WebRTC.
+- `reliable`: ordered and retransmitted by WebRTC, with an additional GameLink application ACK and bounded retry policy.
 - `unreliable`: unordered and configured with zero retransmissions; messages may be lost.
 
-`send()` returns a message ID. It does not mean the other game has processed the message. Duplicate message IDs are filtered in a bounded in-memory cache (default: 4096 IDs for 5 minutes). There is no application ACK, retry or persistence across disconnects yet; the deduplication cache is cleared when the peer closes.
+`send()` returns a message ID. For reliable messages, that ID can later be reported through `messageacknowledged` or `messagedeliveryfailed`. The ACK confirms that the remote GameLink transport accepted the message envelope; it does not mean the remote game processed it or accepted its meaning. ACKs and retries are scoped to the current connection and are not persisted across disconnects. Duplicate reliable messages are acknowledged again but emitted to the application only once within the bounded in-memory deduplication window. The `pendingAcknowledgementCount` getter reports the current number of reliable messages awaiting ACK.
+
+The retry queue is bounded. If the connection closes, the retry limit is reached, or a retry send fails, the SDK emits `messagedeliveryfailed`. The application decides whether and how to recover from that failure.
 
 ## Room peer management
 
@@ -125,7 +134,7 @@ room.close();
 - `removePeer()` closes the connection by default. Pass `false` to detach without closing it.
 - `close()` is idempotent and closes all attached peers.
 
-The supplied remote player ID is an application-level claim, not cryptographic authentication. Room membership, invitation codes, presence discovery, host migration, reconnect and message acknowledgements are not implemented.
+The supplied remote player ID is an application-level claim, not cryptographic authentication. Room membership, invitation codes, presence discovery, host migration, automatic reconnect and shared-state synchronization are not implemented.
 
 ## Browser pairing example
 
