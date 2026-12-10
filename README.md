@@ -27,6 +27,34 @@ GameLink.js provides a consistent foundation for local persistence and browser-g
 - Game and room scope validation.
 - Bounded duplicate filtering and backpressure checks.
 
+### Multi-peer CRDT synchronization
+
+- Mesh gossip forwards state across already-connected Room peers with bounded hop paths and duplicate suppression.
+- G-Counter: a grow-only distributed counter merged by per-actor maximum.
+- OR-Set: an observed-remove set; concurrent unseen additions survive removes.
+- Optional origin signatures, peer allowlists, origin authorization and bounded state/relay limits.
+
+```ts
+import { MeshCrdtSync, Room } from "./src";
+
+const room = new Room({ gameId: "my-game", roomId: "match-1", localPlayerId: "player-a" });
+// Attach already-negotiated PeerConnections to this Room.
+const mesh = new MeshCrdtSync(room, {
+  authorizePeer: id => trustedPlayerIds.has(id),
+  authorizeOrigin: (origin, relay) => trustedPlayerIds.has(origin) && trustedPlayerIds.has(relay),
+  requireSignatures: true,
+  signPayload: async payload => signWithPrivateKey(payload),
+  verifyPayload: async (origin, payload, signature) => verifyWithTrustedKey(origin, payload, signature)
+});
+mesh.counter("score").increment(1);
+mesh.set<string>("readyPlayers").add("player-a");
+await mesh.syncNow();
+mesh.close();
+```
+
+G-Counter and OR-Set are state-based CRDTs: their merge operations are associative, commutative and idempotent. OR-Set removals retain tombstones; configure limits for the expected session size. Mesh forwarding relays through the Room graph, but it does not discover peers or establish WebRTC connections.
+
+Security is application-configured. `requireSignatures` should be enabled with cryptographic `signPayload` and `verifyPayload` implementations and trusted public-key distribution. Signatures authenticate the original frame; they do not encrypt it or make an untrusted game host authoritative. Without signature verification and peer authorization, connected peers must be treated as untrusted.
 ### Rooms
 - Host-side `Room` container for already-negotiated peers.
 - Attach and remove peers, send direct messages and broadcast messages.
@@ -300,7 +328,7 @@ WebRTC requires a signaling step to exchange connection descriptions. QR codes p
 
 A peer-to-peer host is not a trusted authority. Do not rely on client-controlled game state for competitive scores, purchases, rankings or other valuable outcomes. Those require server-side validation and an appropriate authoritative backend.
 
-The current implementation does not provide cryptographic peer identity or authentication. Treat incoming peer data as untrusted input and validate it in your application. Browser tabs may also be throttled or suspended in the background, particularly on mobile devices.
+The SDK provides optional signing and verification hooks for relayed CRDT frames, but it does not distribute trusted keys or authenticate signaling/peer enrollment. Configure a peer allowlist and trusted keys before relying on signatures. Treat all other incoming peer data as untrusted input.
 
 ## Planned work
 
@@ -308,7 +336,7 @@ The following items are **not implemented as complete features** in the current 
 
 - Room discovery, invitations, matchmaking, lobby and player presence.
 - Hosted signaling infrastructure and deployment-specific signaling protocol.
-- Durable shared-state storage, multi-peer replication, CRDTs and authoritative conflict resolution.
+- Durable CRDT storage, OR-Set tombstone garbage collection, compact delta-state gossip and authoritative server synchronization.
 - Production signaling service and TURN deployment.
 - Cryptographic peer authentication.
 - Broader real-device and cross-browser validation, including restrictive NAT environments.
