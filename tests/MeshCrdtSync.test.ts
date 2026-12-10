@@ -205,4 +205,35 @@ describe("MeshCrdtSync", () => {
     sync.close();
     expect(local.events.listenerCount("message")).toBe(0);
   });
+
+  it("rejects relay paths beyond the configured hop limit", async () => {
+    const local = room("local");
+    const sync = new MeshCrdtSync(local as never, { maxHops: 1 });
+    const error = vi.fn();
+    sync.on("error", error);
+    const message: MessageEnvelope = {
+      protocol: "gamelink",
+      protocolVersion: 1,
+      gameId: "game",
+      roomId: "room",
+      messageId: "too-many-hops",
+      senderId: "relay-2",
+      sequence: 1,
+      sentAt: Date.now(),
+      type: "__gamelink_mesh_crdt",
+      delivery: "reliable",
+      payload: {
+        version: 1,
+        id: "frame-hop-limit",
+        originId: "origin",
+        path: ["origin", "relay-1", "relay-2"],
+        state: { version: 1, gameId: "game", roomId: "room", counters: {}, sets: {} }
+      }
+    };
+    local.events.emit("message", { playerId: "relay-2", message });
+    await vi.waitFor(() => expect(error).toHaveBeenCalled());
+    expect(sync.exportSnapshot().counters).toEqual({});
+    sync.close();
+  });
+
 });
