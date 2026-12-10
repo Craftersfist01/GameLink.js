@@ -105,7 +105,10 @@ export class Room {
       }
       this.events.emit("message", { playerId: remotePlayerId, message });
     }));
-    disposers.push(connection.on("channelsready", () => {\n      this.events.emit("peerready", { playerId: remotePlayerId });\n    }));\n    disposers.push(connection.on("statechange", state => {
+    disposers.push(connection.on("channelsready", () => {
+      this.events.emit("peerready", { playerId: remotePlayerId });
+    }));
+    disposers.push(connection.on("statechange", state => {
       this.events.emit("statechange", { playerId: remotePlayerId, state });
       if (state === "closed") this.removePeer(remotePlayerId, false);
     }));
@@ -114,7 +117,8 @@ export class Room {
     }));
     disposers.push(connection.on("close", () => this.removePeer(remotePlayerId, false)));
 
-    this.events.emit("peerjoin", { playerId: remotePlayerId });\n    if (connection.isReady) this.events.emit("peerready", { playerId: remotePlayerId });
+    this.events.emit("peerjoin", { playerId: remotePlayerId });
+    if (connection.isReady) this.events.emit("peerready", { playerId: remotePlayerId });
   }
 
   removePeer(remotePlayerId: string, closeConnection = true): boolean {
