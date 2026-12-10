@@ -162,7 +162,39 @@ outbox.close(); // Retains queued entries in the database.
 
 The outbox stores reliable messages in the supplied GameLink database and removes them only after a transport ACK. It replays persisted entries when attached to a peer whose `channelsready` event has fired. `attach()` validates game and room scope. `flush()` can be called to retry entries after a temporary send failure. `detach()` or `close()` removes listeners but does not delete queued data. `count()` returns the number of queued entries in this game/room scope.
 
-Delivery is at-least-once, not exactly-once. If the receiver processed a message but its ACK was lost, replay may deliver it again. Applications should include idempotency in game-level operations. The outbox does not establish signaling or create a replacement peer; the application must negotiate a new `PeerConnection` and attach it to the same outbox. Defaults are 1000 persisted entries, 64 KiB per entry and 64 messages in flight.
+Delivery is at-least-once, not exactly-once. If the receiver processed a message but its ACK was lost, replay may deliver it again. Applications should include idempotency in game-level operations. The outbox does not establish signaling or create a replacement peer by itself. Use `ReconnectManager` to call an application-provided signaling callback and attach the outbox to each ready replacement peer. Defaults are 1000 persisted entries, 64 KiB per entry and 64 messages in flight.
+
+
+## Automatic peer reconnection
+
+```ts
+import { ReconnectManager } from "./src";
+
+const reconnect = new ReconnectManager(peer, {
+  outbox,
+  maxAttempts: 5,
+  initialDelayMs: 500,
+  maxDelayMs: 15000,
+  jitterRatio: 0.2,
+  connect: async ({ attempt, previousPeer }) => {
+    // Negotiate a replacement PeerConnection through your signaling layer.
+    // Return only after connectionState === "connected" and isReady === true.
+    return negotiateReplacementPeer({ attempt, previousPeer });
+  }
+});
+
+reconnect.on("statechange", ({ status, attempt, delayMs }) => {
+  console.log(status, attempt, delayMs);
+});
+reconnect.on("peerchange", ({ peer: replacement }) => console.log(replacement));
+reconnect.on("reconnectfailed", ({ attempt, error }) => console.error(attempt, error));
+
+reconnect.close();
+```
+
+The manager observes the supplied peer. It schedules a retry after `disconnected` or `failed`, cancels a pending retry if the original peer recovers, and stops after the configured attempt limit. The default backoff starts at 500 ms, doubles up to 15 seconds, and adds up to 20% random jitter. `reconnectNow()` triggers an immediate attempt; after exhaustion it resets the attempt counter. `close()` stops retries, detaches the outbox and closes the current peer.
+
+The `connect` callback owns signaling and negotiation. It must return a replacement peer with the same `gameId`, `roomId` and local `playerId`, with the WebRTC connection connected and both GameLink channels open. The manager does not implement a signaling protocol or server. A peer entering `closed` is treated as terminal and does not trigger automatic reconnect.
 
 ## Room peer management
 
@@ -205,7 +237,7 @@ room.close();
 - `removePeer()` closes the connection by default. Pass `false` to detach without closing it.
 - `close()` is idempotent and closes all attached peers.
 
-The supplied remote player ID is an application-level claim, not cryptographic authentication. Room membership, invitation codes, presence discovery, host migration, automatic reconnect and shared-state synchronization are not implemented. The durable outbox can replay messages after the application establishes a replacement peer, but it does not perform that reconnection itself.
+The supplied remote player ID is an application-level claim, not cryptographic authentication. Room membership, invitation codes, presence discovery, host migration and shared-state synchronization are not implemented. The reconnect manager automates retries around an application-provided signaling callback; it does not supply signaling infrastructure.
 
 ## Browser pairing example
 

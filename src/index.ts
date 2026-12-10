@@ -24,5 +24,7 @@ export {
 export type { DeliveryMode, MessageEnvelope, SignalDescription } from "./network/protocol";
 export { Room } from "./network/Room";
 export { ReliableOutbox } from "./network/ReliableOutbox";
+export { ReconnectManager } from "./network/ReconnectManager";
+export type { ReconnectManagerOptions, ReconnectManagerEvents, ReconnectContext, ReconnectStatus } from "./network/ReconnectManager";
 export type { ReliableOutboxOptions, ReliableOutboxEntry } from "./network/ReliableOutbox";
 export type { RoomOptions, RoomEvents, RoomBroadcastResult } from "./network/Room";

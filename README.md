@@ -21,6 +21,7 @@ GameLink.js provides a consistent foundation for local persistence and browser-g
 - Application-level acknowledgements for reliable messages.
 - Bounded retransmissions, pending-ACK queue limits and delivery-failure events.
 - Persistent reliable outbox with replay after a new peer connection is established.
+- Reconnect manager with bounded exponential backoff and application-provided signaling.
 - Versioned and size-limited message envelopes.
 - Game and room scope validation.
 - Bounded duplicate filtering and backpressure checks.
@@ -198,9 +199,36 @@ await outbox.attach(peer);
 outbox.close();
 ```
 
-The outbox uses IndexedDB when the GameLink database uses its default browser adapter. Defaults are 1000 queued entries, 64 KiB per entry and 64 messages in flight. Configure `maxEntries`, `maxEntryBytes` and `maxInFlight` to tune these bounds. On reconnect, create a new `PeerConnection` and attach it to the same outbox. Replay is at-least-once: a peer may have processed a message before its ACK was lost. Make message handlers idempotent when duplicates would be harmful. The outbox does not itself create signaling or reconnect peers; that is a separate layer.
+The outbox uses IndexedDB when the GameLink database uses its default browser adapter. Defaults are 1000 queued entries, 64 KiB per entry and 64 messages in flight. Configure `maxEntries`, `maxEntryBytes` and `maxInFlight` to tune these bounds. On reconnect, create a new `PeerConnection` and attach it to the same outbox. Replay is at-least-once: a peer may have processed a message before its ACK was lost. Make message handlers idempotent when duplicates would be harmful. The outbox does not itself create signaling or reconnect peers; pair it with `ReconnectManager` and provide an application-specific signaling callback.
 
 The SDK returns signaling strings; the application supplies the QR encoder or signaling transport. ICE gathering is non-trickle, so large SDP strings may not fit in a QR code.
+
+
+### Automatic peer reconnection
+
+```ts
+import { ReconnectManager } from "./src";
+
+const reconnect = new ReconnectManager(peer, {
+  outbox,
+  maxAttempts: 5,
+  initialDelayMs: 500,
+  maxDelayMs: 15000,
+  connect: async ({ attempt, previousPeer }) => {
+    // Use your signaling transport to negotiate a NEW PeerConnection.
+    // Resolve only after it is connected and both data channels are open.
+    return negotiateReplacementPeer({ attempt, previousPeer });
+  }
+});
+
+reconnect.on("statechange", state => console.log(state.status, state.attempt));
+reconnect.on("reconnectfailed", ({ attempt, error }) => console.error(attempt, error));
+
+// Stop retries and release the current peer when the game session ends.
+reconnect.close();
+```
+
+The manager retries after `disconnected` or `failed` states using bounded exponential backoff (defaults: 5 attempts, 500 ms initial delay, 15 seconds maximum delay and 20% jitter). It cancels a pending retry if the original peer recovers. The callback must perform the actual offer/answer exchange and return a ready peer with the same game, room and local player IDs. A `closed` peer is treated as an intentional terminal state. This is a reconnect controller, not a hosted signaling service.
 
 ## Room management
 
