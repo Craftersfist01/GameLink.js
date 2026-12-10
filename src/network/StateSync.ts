@@ -150,7 +150,7 @@ export class StateSync {
 
   /** Return a detached plain-object view of all non-deleted values. */
   getAll<T extends Record<string, unknown> = Record<string, unknown>>(): T {
-    const result: Record<string, unknown> = {};
+    const result: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
     for (const [key, record] of this.records) {
       if (!record.deleted) result[key] = cloneJson(record.value);
     }
