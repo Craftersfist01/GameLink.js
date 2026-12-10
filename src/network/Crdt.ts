@@ -26,7 +26,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return prototype === Object.prototype || prototype === null;
 }
 
-/** Stable JSON encoding used as the OR-Set element identity. */
+/** Stable JSON encoding used as the OR-Set element identity and signature input. */
 export function canonicalJson(value: unknown): string {
   const visit = (item: unknown, depth: number): unknown => {
     if (depth > 64) throw new RangeError("CRDT values exceed the maximum nesting depth.");
@@ -85,36 +85,43 @@ export class GCounter {
     }
     const next = (this.components.get(this.actorId) ?? 0) + amount;
     if (!Number.isSafeInteger(next)) throw new RangeError("GCounter actor component is exhausted.");
+    if (!this.components.has(this.actorId) && this.components.size >= this.maxActors) {
+      throw new RangeError("GCounter exceeds the configured actor limit.");
+    }
     this.components.set(this.actorId, next);
+    const total = this.value;
     this.onChange();
-    return this.value;
+    return total;
   }
 
   merge(state: unknown): boolean {
-    if (!state || typeof state !== "object" || Array.isArray(state)
-      || !("components" in state) || !state.components || typeof state.components !== "object"
-      || Array.isArray(state.components)) {
+    if (!isPlainObject(state) || !isPlainObject(state.components)) {
       throw new TypeError("Invalid GCounter state.");
     }
-    const incoming = state.components as Record<string, unknown>;
-    const entries = Object.entries(incoming);
+    const entries = Object.entries(state.components);
     if (entries.length > this.maxActors) throw new RangeError("GCounter exceeds the configured actor limit.");
-    const parsed: Array<[string, number]> = [];
+    const merged = new Map(this.components);
     for (const [actor, count] of entries) {
       validActor(actor);
       if (!Number.isSafeInteger(count) || (count as number) < 0) {
         throw new TypeError("GCounter components must be non-negative safe integers.");
       }
-      parsed.push([actor, count as number]);
+      merged.set(actor, Math.max(merged.get(actor) ?? 0, count as number));
+    }
+    if (merged.size > this.maxActors) throw new RangeError("GCounter exceeds the configured actor limit.");
+    let total = 0;
+    for (const count of merged.values()) {
+      total += count;
+      if (!Number.isSafeInteger(total)) throw new RangeError("GCounter total exceeds the safe integer range.");
     }
     let changed = false;
-    for (const [actor, count] of parsed) {
-      if (count > (this.components.get(actor) ?? 0)) {
-        this.components.set(actor, count);
-        changed = true;
-      }
+    for (const [actor, count] of merged) {
+      if (count > (this.components.get(actor) ?? 0)) changed = true;
     }
-    if (changed) this.value;
+    if (changed) {
+      this.components.clear();
+      for (const [actor, count] of merged) this.components.set(actor, count);
+    }
     return changed;
   }
 
@@ -129,7 +136,7 @@ export class GCounter {
 
 /**
  * Observed-Remove Set (OR-Set).
- * Remove only tombstones tags observed locally; concurrent unseen adds survive.
+ * Remove tombstones only tags observed locally; concurrent unseen adds survive.
  * Merge unions additions and tombstones, making state merge associative, commutative and idempotent.
  */
 export class ORSet<T = unknown> {
@@ -154,8 +161,7 @@ export class ORSet<T = unknown> {
   }
 
   has(value: T): boolean {
-    const key = canonicalJson(value);
-    const entry = this.entries.get(key);
+    const entry = this.entries.get(canonicalJson(value));
     return !!entry && [...entry.tags].some(tag => !this.removed.has(tag));
   }
 
@@ -176,8 +182,8 @@ export class ORSet<T = unknown> {
       throw new RangeError("ORSet exceeds the configured element limit.");
     }
     if (this.sequence >= Number.MAX_SAFE_INTEGER - 1) throw new RangeError("ORSet actor sequence is exhausted.");
+    if (this.totalTags() + 1 > this.maxTags) throw new RangeError("ORSet exceeds the configured tag limit.");
     const tag = `${this.actorId}#${++this.sequence}`;
-    if (this.totalTags() >= this.maxTags) throw new RangeError("ORSet exceeds the configured tag limit.");
     if (!entry) {
       entry = { value: cloned, tags: new Set<string>() };
       this.entries.set(key, entry);
@@ -188,66 +194,88 @@ export class ORSet<T = unknown> {
   }
 
   remove(value: T): boolean {
-    const key = canonicalJson(value);
-    const entry = this.entries.get(key);
+    const entry = this.entries.get(canonicalJson(value));
     if (!entry) return false;
     const observed = [...entry.tags].filter(tag => !this.removed.has(tag));
     if (observed.length === 0) return false;
+    if (this.totalTags() + observed.length > this.maxTags) {
+      throw new RangeError("ORSet exceeds the configured tag limit.");
+    }
     for (const tag of observed) this.removed.add(tag);
     this.onChange();
     return true;
   }
 
   merge(state: unknown): boolean {
-    if (!state || typeof state !== "object" || Array.isArray(state)
-      || !Array.isArray((state as ORSetState<unknown>).entries)
-      || !Array.isArray((state as ORSetState<unknown>).removed)) {
+    if (!isPlainObject(state) || !Array.isArray(state.entries) || !Array.isArray(state.removed)) {
       throw new TypeError("Invalid ORSet state.");
     }
-    const input = state as ORSetState<unknown>;
-    if (input.entries.length > this.maxEntries || input.removed.length > this.maxTags) {
-      throw new RangeError("ORSet state exceeds configured limits.");
-    }
-
     const parsedEntries: Array<{ key: string; value: T; tags: string[] }> = [];
-    let incomingTags = 0;
-    for (const item of input.entries) {
-      if (!item || typeof item !== "object" || !Array.isArray(item.tags) || item.tags.length === 0) {
+    const incomingTagOwners = new Map<string, string>();
+    for (const item of state.entries) {
+      if (!isPlainObject(item) || !Array.isArray(item.tags) || item.tags.length === 0) {
         throw new TypeError("Invalid ORSet entry.");
       }
       const key = canonicalJson(item.value);
-      const tags = item.tags.map(tag => {
+      const tags = item.tags.map((tag: unknown) => {
         if (typeof tag !== "string" || tag.length === 0 || tag.length > 256) {
           throw new TypeError("Invalid ORSet add tag.");
         }
+        const previous = incomingTagOwners.get(tag);
+        if (previous !== undefined && previous !== key) throw new TypeError("An ORSet tag cannot identify multiple values.");
+        incomingTagOwners.set(tag, key);
         return tag;
       });
-      incomingTags += tags.length;
       parsedEntries.push({ key, value: JSON.parse(key) as T, tags });
     }
-    const removed = input.removed.map(tag => {
+    const removed = state.removed.map((tag: unknown) => {
       if (typeof tag !== "string" || tag.length === 0 || tag.length > 256) {
         throw new TypeError("Invalid ORSet remove tag.");
       }
       return tag;
     });
-    if (incomingTags + removed.length > this.maxTags) {
-      throw new RangeError("ORSet state exceeds the configured tag limit.");
-    }
+    if (new Set(removed).size !== removed.length) throw new TypeError("ORSet remove tags must be unique.");
 
-    let changed = false;
+    const mergedEntries = new Map<string, Set<string>>();
+    for (const [key, entry] of this.entries) mergedEntries.set(key, new Set(entry.tags));
     for (const item of parsedEntries) {
-      let entry = this.entries.get(item.key);
-      if (!entry) {
-        if (this.entries.size >= this.maxEntries) throw new RangeError("ORSet exceeds the configured element limit.");
-        entry = { value: item.value, tags: new Set<string>() };
-        this.entries.set(item.key, entry);
+      let tags = mergedEntries.get(item.key);
+      if (!tags) {
+        tags = new Set<string>();
+        mergedEntries.set(item.key, tags);
       }
       for (const tag of item.tags) {
-        if (!entry.tags.has(tag)) {
-          entry.tags.add(tag);
-          changed = true;
+        for (const [otherKey, otherTags] of mergedEntries) {
+          if (otherKey !== item.key && otherTags.has(tag)) {
+            throw new TypeError("An ORSet tag cannot identify multiple values.");
+          }
         }
+        tags.add(tag);
+      }
+    }
+    const mergedRemoved = new Set([...this.removed, ...removed]);
+    const totalTags = mergedRemoved.size + [...mergedEntries.values()].reduce((sum, tags) => sum + tags.size, 0);
+    if (mergedEntries.size > this.maxEntries) throw new RangeError("ORSet exceeds the configured element limit.");
+    if (totalTags > this.maxTags) throw new RangeError("ORSet exceeds the configured tag limit.");
+
+    let changed = mergedRemoved.size !== this.removed.size;
+    for (const [key, tags] of mergedEntries) {
+      const current = this.entries.get(key);
+      if (!current || tags.size !== current.tags.size) changed = true;
+    }
+    if (!changed) return false;
+
+    for (const [key, tags] of mergedEntries) {
+      let entry = this.entries.get(key);
+      if (!entry) {
+        const parsed = parsedEntries.find(item => item.key === key);
+        if (!parsed) throw new Error("ORSet merge invariant failed.");
+        entry = { value: cloneValue(parsed.value), tags: new Set<string>() };
+        this.entries.set(key, entry);
+      }
+      entry.tags.clear();
+      for (const tag of tags) entry.tags.add(tag);
+      for (const tag of tags) {
         const match = tag.match(/^(.*)#([1-9][0-9]*)$/);
         if (match?.[1] === this.actorId) {
           const sequence = Number(match[2]);
@@ -255,14 +283,9 @@ export class ORSet<T = unknown> {
         }
       }
     }
-    for (const tag of removed) {
-      if (!this.removed.has(tag)) {
-        this.removed.add(tag);
-        changed = true;
-      }
-    }
-    if (this.totalTags() > this.maxTags) throw new RangeError("ORSet exceeds the configured tag limit.");
-    return changed;
+    this.removed.clear();
+    for (const tag of mergedRemoved) this.removed.add(tag);
+    return true;
   }
 
   exportState(): ORSetState<T> {
