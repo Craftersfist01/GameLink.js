@@ -270,7 +270,7 @@ export class MeshCrdtSync {
     for (const [name, state] of setEntries) {
       validName(name);
       const validator = new ORSet<unknown>(
-        this.room.options.localPlayerId, () => {}, this.maxSetEntries, this.maxSetTags
+        this.replicaId, () => {}, this.maxSetEntries, this.maxSetTags
       );
       validator.merge(state);
       sets[name] = validator.exportState();
