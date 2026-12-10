@@ -31,7 +31,49 @@ await players.delete("p1");
 await players.clear();
 ```
 
-Collections expose `get`, `set`, `delete`, `getAll` and `clear`. Indexes, query predicates, schema migrations and transactions are not implemented yet.
+Collections expose `get`, `getByIndex`, `set`, `delete`, `getAll` and `clear`. Indexed lookups use indexes declared in `DatabaseOptions.indexes` when opening IndexedDB. The memory adapter offers equivalent lookup semantics using a scan.
+
+### Indexes
+
+```ts
+const db = await Database.open({
+  name: "my-game",
+  version: 2,
+  indexes: { players: ["profile.rank", "email"] }
+});
+const players = db.collection<{ profile: { rank: string }; email: string }>("players");
+const goldPlayers = await players.getByIndex("profile.rank", "gold");
+```
+
+Index fields are dot-separated paths into the stored value. Indexes are created during an IndexedDB version upgrade. Increase `version` when adding or changing index definitions. Index lookups return all matching values and do not expose IndexedDB cursors.
+
+### Transactions
+
+```ts
+await db.transaction(["players", "stats"], async transaction => {
+  const player = await transaction.get<{ score: number }>("players", "p1");
+  await transaction.set("players", "p1", { score: (player?.score ?? 0) + 1 });
+  await transaction.set("stats", "rounds", 1);
+});
+```
+
+A transaction is atomic across the named logical collections. Access outside the declared scope throws. If the callback rejects, the IndexedDB transaction is aborted; the memory adapter discards its staged changes. Inside an IndexedDB transaction callback, await only operations on the supplied transaction. Do not await network calls, timers or unrelated asynchronous work, because the browser may automatically commit an idle IndexedDB transaction.
+
+### Schema migrations
+
+```ts
+const db = await Database.open({
+  name: "my-game",
+  version: 3,
+  migrations: {
+    3: (database, transaction) => {
+      // Synchronous schema/data changes in the version-change transaction.
+    }
+  }
+});
+```
+
+Migration callbacks are synchronous and run for each target version between the stored version and the requested version. They are IndexedDB-specific; the memory adapter does not persist schema versions or run migration callbacks. The default IndexedDB schema version is 2 to upgrade existing version-1 databases with the collection index.
 
 ## One-to-one WebRTC peer
 

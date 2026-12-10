@@ -11,7 +11,9 @@ GameLink.js provides a consistent foundation for local persistence and browser-g
 ### Core and storage
 - GameLink lifecycle management and typed events.
 - Memory and IndexedDB storage adapters.
-- Typed collection API: `get`, `set`, `delete`, `getAll` and `clear`.
+- Typed collection API: `get`, `set`, `delete`, `getAll`, `clear` and configured index lookups.
+- Multi-collection atomic transactions in IndexedDB and the memory adapter.
+- Versioned IndexedDB upgrades with synchronous migration hooks.
 
 ### Peer networking
 - One-to-one WebRTC `PeerConnection` with offer/answer signaling.
@@ -89,10 +91,45 @@ await players.set("p1", { name: "Ada", score: 0 });
 const player = await players.get("p1");
 console.log(player);
 
+// A transaction commits all included writes together.
+await game.db.transaction(["players", "stats"], async transaction => {
+  const current = await transaction.get<Player>("players", "p1");
+  await transaction.set("players", "p1", { ...current!, score: 1 });
+  await transaction.set("stats", "rounds", 1);
+});
+
 await game.destroy();
 ```
 
-Use the memory adapter when persistence across page reloads is not required. IndexedDB is intended for browser-local persistence.
+Use the memory adapter when persistence across page reloads is not required. IndexedDB is intended for browser-local persistence. Transactions are scoped to the collection names passed to `Database.transaction()`; inside the callback, await only operations on the supplied transaction. Do not perform network requests or unrelated asynchronous work inside an IndexedDB transaction callback.
+
+To use indexed lookups, declare fields when opening the database and increase the schema version when changing index definitions:
+
+```ts
+const db = await Database.open({
+  name: "my-game",
+  version: 2,
+  indexes: { players: ["profile.rank", "email"] }
+});
+const goldPlayers = await db.collection<Player>("players").getByIndex("profile.rank", "gold");
+```
+
+Indexed fields are dot-separated paths in the stored value. The IndexedDB adapter creates compound indexes scoped to each logical collection. The memory adapter provides equivalent lookup behavior by scanning records.
+
+For schema changes, provide synchronous migration functions keyed by the target database version. A migration runs inside the IndexedDB version-change transaction:
+
+```ts
+const db = await Database.open({
+  name: "my-game",
+  version: 3,
+  migrations: {
+    3: (database, transaction) => {
+      // Perform IndexedDB schema/data changes synchronously here.
+    }
+  }
+});
+```
+
 
 ## Quick start: WebRTC peer connection
 
@@ -201,7 +238,7 @@ The following items are **not implemented as complete features** in the current 
 - Production signaling service and TURN deployment.
 - Cryptographic peer authentication.
 - Broader real-device and cross-browser validation, including restrictive NAT environments.
-- IndexedDB indexes, schema migrations, atomic transactions and browser integration tests.
+- IndexedDB browser integration tests and broader upgrade/migration fixtures.
 - npm package publication and a production-stable 1.0 API.
 
 These are possible future milestones, not capabilities to assume are available today.

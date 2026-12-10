@@ -27,7 +27,9 @@ Repository: https://github.com/Craftersfist01/GameLink.js
 - Typed event emitter.
 - GameLink lifecycle with concurrent-init protection.
 - Memory and IndexedDB adapters.
-- Typed logical collection facade.
+- Typed logical collection facade with configured field-index lookups.
+- Versioned IndexedDB upgrades with synchronous migration callbacks.
+- Atomic multi-collection transactions in IndexedDB and staged transactions in memory.
 - One-to-one WebRTC peer connection with offer/answer signaling.
 - Host-side Room container for attaching existing peers, validating claimed sender IDs, direct sends and broadcasts.
 - Separate ordered/reliable and unordered/unreliable data channels.
@@ -41,7 +43,7 @@ Repository: https://github.com/Craftersfist01/GameLink.js
 - Automatic reconnect, durable outbox and replay across sessions.
 - Room discovery/invitations/lobby and player presence; current Room only coordinates already-negotiated peer connections.
 - Shared synchronization, operation log, snapshots, delta transfer and conflict handling.
-- IndexedDB indexes, migrations, atomic transactions and browser integration tests.
+- IndexedDB browser integration tests and broader upgrade/migration fixtures.
 - Production signaling server, TURN deployment and authoritative backend.
 - Cryptographic peer authentication and trusted identity binding.
 - Real-device testing across iPadOS Safari, desktop browsers and restrictive NATs.
@@ -80,7 +82,7 @@ A feature is done only when its public contract is documented, behavior is teste
 
 ## Engineering sequence
 
-1. Local data: migrations, indexes, atomic transactions, import/export and IndexedDB browser tests.
+1. Local data: migration fixtures, import/export and IndexedDB browser integration tests.
 2. Transport: browser integration tests, signaling-size strategy, improved diagnostics and lifecycle.
 3. Pairing/rooms: production signaling transport, secure peer identity, room lifecycle, invitations and lobby (a QR-based manual demo already exists).
 4. Reliability: ACK policy and bounded retries are implemented; next are reconnect, durable operation replay, snapshots and operation-log synchronization.
