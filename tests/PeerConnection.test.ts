@@ -144,6 +144,44 @@ describe("PeerConnection", () => {
     limitedPeer.close();
   });
 
+  it("drops duplicate received message IDs", async () => {
+    setup();
+    const peer = new PeerConnection({ gameId: "game", roomId: "room", playerId: "host" });
+    const nativePeer = FakeRTCPeerConnection.instances.at(-1)!;
+    const channel = new FakeDataChannel("gamelink-reliable");
+    nativePeer.emitDataChannel(channel);
+    const received = vi.fn();
+    peer.on("message", received);
+
+    const message = {
+      protocol: "gamelink",
+      protocolVersion: 1,
+      gameId: "game",
+      roomId: "room",
+      messageId: "same-message",
+      senderId: "guest",
+      sequence: 1,
+      sentAt: Date.now(),
+      type: "chat",
+      delivery: "reliable",
+      payload: { text: "hello" }
+    };
+    const encoded = JSON.stringify(message);
+    channel.dispatchEvent(new MessageEvent("message", { data: encoded }));
+    channel.dispatchEvent(new MessageEvent("message", { data: encoded }));
+
+    expect(received).toHaveBeenCalledTimes(1);
+    peer.close();
+  });
+
+  it("rejects undefined payloads before sending", async () => {
+    setup();
+    const peer = new PeerConnection({ gameId: "game", roomId: "room", playerId: "host" });
+    await peer.createOffer();
+    expect(() => peer.send("missing-payload", undefined)).toThrow("must not be undefined");
+    peer.close();
+  });
+
   it("rejects sending before the channel is open and after close", () => {
     setup();
     const peer = new PeerConnection({ gameId: "game", roomId: "room", playerId: "host" });
