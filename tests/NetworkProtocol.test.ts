@@ -51,8 +51,30 @@ describe("GameLink network protocol", () => {
     expect(() => parseSignal("x".repeat(100), 20)).toThrow("maximum size");
   });
 
-  it("rejects invalid signaling input", () => {
+  it("rejects empty identifiers and invalid message counters", () => {
+    const valid = {
+      protocol: GAME_LINK_PROTOCOL,
+      protocolVersion: GAME_LINK_PROTOCOL_VERSION,
+      gameId: "game",
+      roomId: "room",
+      messageId: "message-1",
+      senderId: "player-1",
+      sequence: 1,
+      sentAt: Date.now(),
+      type: "chat",
+      delivery: "reliable",
+      payload: null
+    };
+    expect(isMessageEnvelope({ ...valid, gameId: " " })).toBe(false);
+    expect(isMessageEnvelope({ ...valid, sequence: 0 })).toBe(false);
+    expect(isMessageEnvelope({ ...valid, sentAt: Number.NaN })).toBe(false);
+  });
+
+  it("rejects invalid signaling input and oversized outgoing signals", () => {
     expect(() => parseSignal("{")).toThrow("JSON");
     expect(() => parseSignal(JSON.stringify({ type: "offer", sdp: "x" }))).toThrow("incompatible");
+    expect(() => serializeSignal("offer", "sdp", " ", "room")).toThrow("requires");
+    expect(() => serializeSignal("offer", "x".repeat(100), "game", "room", 40))
+      .toThrow("maximum size");
   });
 });
