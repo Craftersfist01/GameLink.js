@@ -16,6 +16,7 @@ export interface RoomBroadcastResult {
 
 export interface RoomEvents {
   peerjoin: { playerId: string };
+  peerready: { playerId: string };
   peerleave: { playerId: string };
   message: { playerId: string; message: MessageEnvelope };
   statechange: { playerId: string; state: RTCPeerConnectionState };
@@ -104,6 +105,9 @@ export class Room {
       }
       this.events.emit("message", { playerId: remotePlayerId, message });
     }));
+    disposers.push(connection.on("channelsready", () => {
+      this.events.emit("peerready", { playerId: remotePlayerId });
+    }));
     disposers.push(connection.on("statechange", state => {
       this.events.emit("statechange", { playerId: remotePlayerId, state });
       if (state === "closed") this.removePeer(remotePlayerId, false);
@@ -114,6 +118,7 @@ export class Room {
     disposers.push(connection.on("close", () => this.removePeer(remotePlayerId, false)));
 
     this.events.emit("peerjoin", { playerId: remotePlayerId });
+    if (connection.isReady) this.events.emit("peerready", { playerId: remotePlayerId });
   }
 
   removePeer(remotePlayerId: string, closeConnection = true): boolean {
