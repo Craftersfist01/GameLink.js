@@ -65,9 +65,7 @@ describe("ReliableOutbox", () => {
     expect(peer.sent[0]).toMatchObject({ type: "chat", payload: { text: "saved offline" } });
 
     peer.acknowledge(peer.sent[0].id);
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(await outbox.count()).toBe(0);
+    await vi.waitFor(async () => expect(await outbox.count()).toBe(0));
 
     outbox.close();
     db.close();
@@ -91,9 +89,7 @@ describe("ReliableOutbox", () => {
     expect(secondPeer.sent[0].payload).toEqual({ score: 4 });
 
     secondPeer.acknowledge(secondPeer.sent[0].id);
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(await outbox.count()).toBe(0);
+    await vi.waitFor(async () => expect(await outbox.count()).toBe(0));
     outbox.close();
     db.close();
   });
@@ -134,9 +130,7 @@ describe("ReliableOutbox", () => {
     expect(peer.sent).toHaveLength(0);
 
     peer.ready();
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(peer.sent).toHaveLength(1);
+    await vi.waitFor(() => expect(peer.sent).toHaveLength(1));
     outbox.close();
     db.close();
   });
