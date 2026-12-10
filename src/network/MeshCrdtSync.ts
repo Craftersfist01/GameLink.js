@@ -453,7 +453,8 @@ export class MeshCrdtSync {
   }
 
   private emitError(peerId: string | undefined, value: unknown): void {
-    if (peerId === undefined) this.events.emit("error", { error: toError(value) });\n    else this.events.emit("error", { peerId, error: toError(value) });
+    if (peerId === undefined) this.events.emit("error", { error: toError(value) });
+    else this.events.emit("error", { peerId, error: toError(value) });
   }
 
   private assertOpen(): void {
