@@ -154,6 +154,7 @@ describe("MeshCrdtSync", () => {
     target.on("error", error);
     sender.connect(receiver);
     source.counter("score").increment();
+    await vi.waitFor(() => expect(target.counter("score").value).toBe(1));
 
     const forged: MessageEnvelope = {
       protocol: "gamelink",
@@ -176,9 +177,8 @@ describe("MeshCrdtSync", () => {
       }
     };
     receiver.events.emit("message", { playerId: "sender", message: forged });
-    await Promise.resolve();
+    await vi.waitFor(() => expect(error).toHaveBeenCalled());
     expect(target.counter("score").value).toBe(1);
-    expect(error).toHaveBeenCalled();
     source.close();
     target.close();
   });
