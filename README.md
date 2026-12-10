@@ -12,7 +12,7 @@ The current development branch includes:
 - A one-to-one WebRTC peer primitive with offer/answer signaling.
 - A host-side room container for attaching peers, sending direct messages and broadcasting to attached peers.
 - Separate reliable and unreliable data channels.
-- Versioned, size-limited message envelopes and basic backpressure checks.
+- Versioned, size-limited message envelopes, bounded duplicate filtering and backpressure checks.
 - Unit tests for local storage, lifecycle and protocol validation.
 
 Still outstanding: QR image generation, room discovery/invitations/lobby and player presence, ACK/retry/deduplication, reconnect, state synchronization, game services, signaling/TURN deployment and real-device browser testing. This is not yet a production-ready multiplayer SDK.
