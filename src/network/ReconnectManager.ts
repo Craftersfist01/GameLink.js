@@ -113,7 +113,7 @@ export class ReconnectManager {
 
   /** Cancel any scheduled retry and immediately request a replacement peer. */
   reconnectNow(): Promise<boolean> {
-    this.assertOpen();
+    if (this.closed) return Promise.reject(new Error("ReconnectManager has been closed."));
     this.clearTimer();
     if (this.currentStatus === "exhausted") this.attempts = 0;
     return this.performReconnect();
@@ -281,7 +281,4 @@ export class ReconnectManager {
     this.timer = undefined;
   }
 
-  private assertOpen(): void {
-    if (this.closed) throw new Error("ReconnectManager has been closed.");
-  }
 }
