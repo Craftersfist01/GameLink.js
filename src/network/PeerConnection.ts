@@ -8,6 +8,7 @@ export interface PeerConnectionOptions {
   playerId: string;
   iceServers?: RTCIceServer[];
   maxMessageBytes?: number;
+  maxSignalBytes?: number;
   maxBufferedAmount?: number;
   iceGatheringTimeoutMs?: number;
 }
@@ -45,6 +46,16 @@ export class PeerConnection {
     if (!options.gameId.trim()) throw new TypeError("gameId must not be empty.");
     if (!options.roomId.trim()) throw new TypeError("roomId must not be empty.");
     if (!options.playerId.trim()) throw new TypeError("playerId must not be empty.");
+    if (options.maxMessageBytes !== undefined && options.maxMessageBytes <= 0) {
+      throw new RangeError("maxMessageBytes must be positive.");
+    }
+    if (options.maxSignalBytes !== undefined && options.maxSignalBytes <= 0) {
+      throw new RangeError("maxSignalBytes must be positive.");
+    }
+
+    if (typeof RTCPeerConnection === "undefined") {
+      throw new Error("WebRTC is not available in this environment.");
+    }
 
     this.peer = new RTCPeerConnection({ iceServers: options.iceServers ?? [] });
     this.peer.addEventListener("connectionstatechange", this.handleStateChange);
@@ -77,9 +88,10 @@ export class PeerConnection {
       const offer = await this.peer.createOffer();
       await this.peer.setLocalDescription(offer);
       await this.waitForIceGathering();
+      this.assertOpen();
       const sdp = this.peer.localDescription?.sdp;
       if (!sdp) throw new Error("WebRTC did not produce a local offer.");
-      return serializeSignal("offer", sdp);
+      return serializeSignal("offer", sdp, this.options.gameId, this.options.roomId);
     } catch (error) {
       this.emitError(error);
       throw toError(error);
@@ -88,7 +100,8 @@ export class PeerConnection {
 
   async acceptOffer(signalText: string): Promise<string> {
     this.assertOpen();
-    const signal = parseSignal(signalText);
+    const signal = parseSignal(signalText, this.options.maxSignalBytes);
+    this.assertSignalScope(signal.gameId, signal.roomId);
     if (signal.type !== "offer") throw new TypeError("Expected an offer signal.");
     if (this.peer.signalingState !== "stable") {
       throw new Error(`Cannot accept an offer while signaling state is ${this.peer.signalingState}.`);
@@ -99,9 +112,10 @@ export class PeerConnection {
       const answer = await this.peer.createAnswer();
       await this.peer.setLocalDescription(answer);
       await this.waitForIceGathering();
+      this.assertOpen();
       const sdp = this.peer.localDescription?.sdp;
       if (!sdp) throw new Error("WebRTC did not produce a local answer.");
-      return serializeSignal("answer", sdp);
+      return serializeSignal("answer", sdp, this.options.gameId, this.options.roomId);
     } catch (error) {
       this.emitError(error);
       throw toError(error);
@@ -110,7 +124,8 @@ export class PeerConnection {
 
   async acceptAnswer(signalText: string): Promise<void> {
     this.assertOpen();
-    const signal = parseSignal(signalText);
+    const signal = parseSignal(signalText, this.options.maxSignalBytes);
+    this.assertSignalScope(signal.gameId, signal.roomId);
     if (signal.type !== "answer") throw new TypeError("Expected an answer signal.");
     if (this.peer.signalingState !== "have-local-offer") {
       throw new Error(`Cannot accept an answer while signaling state is ${this.peer.signalingState}.`);
@@ -153,6 +168,7 @@ export class PeerConnection {
     } catch (error) {
       throw new TypeError(`Message payload is not JSON serializable: ${toError(error).message}`);
     }
+    if (encoded === undefined) throw new TypeError("Message payload is not JSON serializable.");
 
     const bytes = new TextEncoder().encode(encoded).byteLength;
     if (bytes > (this.options.maxMessageBytes ?? 64 * 1024)) {
@@ -245,25 +261,30 @@ export class PeerConnection {
     const timeoutMs = this.options.iceGatheringTimeoutMs ?? 15000;
 
     await new Promise<void>((resolve, reject) => {
-      const timeout = setTimeout(() => {
-        cleanup();
-        reject(new Error("Timed out while gathering ICE candidates."));
-      }, timeoutMs);
-
+      const cleanup = (): void => {
+        clearTimeout(timeout);
+        this.peer.removeEventListener("icegatheringstatechange", onChange);
+      };
       const onChange = (): void => {
         if (this.peer.iceGatheringState === "complete") {
           cleanup();
           resolve();
         }
       };
-      const cleanup = (): void => {
-        clearTimeout(timeout);
-        this.peer.removeEventListener("icegatheringstatechange", onChange);
-      };
+      const timeout = setTimeout(() => {
+        cleanup();
+        reject(new Error("Timed out while gathering ICE candidates."));
+      }, timeoutMs);
 
       this.peer.addEventListener("icegatheringstatechange", onChange);
       onChange();
     });
+  }
+
+  private assertSignalScope(gameId: string, roomId: string): void {
+    if (gameId !== this.options.gameId || roomId !== this.options.roomId) {
+      throw new Error("GameLink signal belongs to a different game or room.");
+    }
   }
 
   private createMessageId(): string {
