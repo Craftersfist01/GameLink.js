@@ -8,3 +8,5 @@ export {
   serializeSignal
 } from "./protocol";
 export type { DeliveryMode, MessageEnvelope, SignalDescription } from "./protocol";
+export { Room } from "./Room";
+export type { RoomOptions, RoomEvents, RoomBroadcastResult } from "./Room";
