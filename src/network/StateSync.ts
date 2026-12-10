@@ -228,7 +228,7 @@ export class StateSync {
     const incomingOperations = input.operations.map(operation => this.parseOperation(operation));
     this.clock = Math.max(this.clock, input.clock as number);
 
-    for (const operation of incomingOperations) this.applyOperation(operation, "remote", false);
+    for (const operation of incomingOperations) this.applyOperation(operation, "remote");
     for (const record of incomingRecords) this.mergeRecord(record);
 
     this.trimOperations();
