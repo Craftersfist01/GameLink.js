@@ -291,7 +291,8 @@ export class ORSet<T = unknown> {
     if (mergedEntries.size > this.maxEntries) throw new RangeError("ORSet exceeds the configured element limit.");
     if (totalTags > this.maxTags) throw new RangeError("ORSet exceeds the configured tag limit.");
 
-    let changed = mergedRemoved.size !== this.removed.size || mergedEntries.size !== this.entries.size;
+    let changed = canonicalJson([...mergedRemoved].sort()) !== canonicalJson([...this.removed].sort())
+      || mergedEntries.size !== this.entries.size;
     for (const [actor, ranges] of mergedRanges) {
       if (canonicalJson(ranges) !== canonicalJson(this.removedRanges.get(actor) ?? [])) changed = true;
     }
@@ -338,8 +339,10 @@ export class ORSet<T = unknown> {
    */
   compact(stableVector: Record<string, number>): number {
     if (!isPlainObject(stableVector)) throw new TypeError("stableVector must be a plain object.");
+    const vectorEntries = Object.entries(stableVector);
+    if (vectorEntries.length > this.maxTags) throw new RangeError("Stable vector exceeds the configured actor limit.");
     const watermarks = new Map<string, number>();
-    for (const [actor, sequence] of Object.entries(stableVector)) {
+    for (const [actor, sequence] of vectorEntries) {
       validActor(actor);
       if (!Number.isSafeInteger(sequence) || (sequence as number) < 0) {
         throw new TypeError("Stable vector entries must be non-negative safe integers.");
