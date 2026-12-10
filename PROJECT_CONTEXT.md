@@ -38,6 +38,7 @@ Repository: https://github.com/Craftersfist01/GameLink.js
 - Persistent reliable outbox with bounded storage, ACK-based removal and replay after a replacement peer becomes ready.
 - Reconnect manager with bounded exponential backoff, recovery cancellation and an application-provided signaling callback.
 - One-peer shared key/value synchronization with bounded operation log, snapshots, tombstones and deterministic last-write-wins conflict resolution.
+- Multi-peer state-based CRDT gossip using G-Counter and OR-Set, bounded relay paths, allowlist hooks and optional origin signatures.
 - Peer readiness signal when both reliable and unreliable data channels are open.
 - QR-based manual offer/answer browser demo.
 - Unit tests for local storage, lifecycle, signaling/message protocol, peer delivery and room behavior.
@@ -46,7 +47,7 @@ Repository: https://github.com/Craftersfist01/GameLink.js
 
 - Hosted production signaling infrastructure and deployment-specific signaling protocol; reconnect retries are implemented but require an application-provided signaling callback.
 - Room discovery/invitations/lobby and player presence; current Room only coordinates already-negotiated peer connections.
-- Durable shared-state persistence, multi-peer relay, CRDT adapters and authoritative synchronization.
+- Durable CRDT persistence, OR-Set tombstone garbage collection, compact delta-state gossip and authoritative server synchronization.
 - IndexedDB browser integration tests and broader upgrade/migration fixtures.
 - Production signaling server, TURN deployment and authoritative backend.
 - Cryptographic peer authentication and trusted identity binding.
