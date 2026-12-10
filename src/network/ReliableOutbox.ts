@@ -47,6 +47,7 @@ function createId(): string {
  */
 export class ReliableOutbox {
   private readonly entries;
+  private readonly collectionName: string;
   private peer: PeerConnection | undefined;
   private unsubscribeAck: (() => void) | undefined;
   private unsubscribeFailed: (() => void) | undefined;
@@ -70,7 +71,8 @@ export class ReliableOutbox {
         throw new RangeError(`${name} must be a positive safe integer.`);
       }
     }
-    this.entries = database.collection<ReliableOutboxEntry>(options.collectionName ?? "gamelink_outbox");
+    this.collectionName = options.collectionName ?? "gamelink_outbox";
+    this.entries = database.collection<ReliableOutboxEntry>(this.collectionName);
   }
 
   /** Number of persisted entries belonging to this game and room. */
@@ -94,10 +96,6 @@ export class ReliableOutbox {
     if (new TextEncoder().encode(encoded).byteLength > (this.options.maxEntryBytes ?? 64 * 1024)) {
       throw new RangeError("Outbox entry exceeds the configured maximum size.");
     }
-    if (await this.count() >= (this.options.maxEntries ?? 1000)) {
-      throw new Error("Reliable outbox is full.");
-    }
-
     const id = createId();
     const entry: ReliableOutboxEntry<T> = {
       id,
@@ -107,7 +105,14 @@ export class ReliableOutbox {
       payload,
       createdAt: Date.now()
     };
-    await this.entries.set(this.storageKey(id), entry);
+    await this.database.transaction([this.collectionName], async transaction => {
+      const existing = (await transaction.getAll<ReliableOutboxEntry>(this.collectionName))
+        .filter(item => item.gameId === this.options.gameId && item.roomId === this.options.roomId);
+      if (existing.length >= (this.options.maxEntries ?? 1000)) {
+        throw new Error("Reliable outbox is full.");
+      }
+      await transaction.set(this.collectionName, this.storageKey(id), entry);
+    });
     await this.flush();
     return id;
   }
