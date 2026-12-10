@@ -15,7 +15,7 @@ The current development branch includes:
 - Versioned, size-limited message envelopes, bounded duplicate filtering and backpressure checks.
 - Unit tests for local storage, lifecycle and protocol validation.
 
-Still outstanding: QR image generation, room discovery/invitations/lobby and player presence, ACK/retry/deduplication, reconnect, state synchronization, game services, signaling/TURN deployment and real-device browser testing. This is not yet a production-ready multiplayer SDK.
+A browser demo now exercises QR offer/answer pairing between two devices and sends chat messages over the resulting WebRTC data channel. The SDK core still leaves QR encoding/scanning to applications. Still outstanding: room discovery/invitations/lobby and player presence, application ACK/retry, reconnect, state synchronization, game services, production signaling/TURN deployment and real-device browser testing. This is not yet a production-ready multiplayer SDK.
 
 ## Installation
 
@@ -95,6 +95,23 @@ room.close();
 ```
 
 `Room` manages already-connected peers only; it is not a matchmaking, invitation, authentication or reconnect service. See [Current API](./docs/API.md) for the full contract.
+
+## Two-device QR pairing demo
+
+A working browser example is included in `examples/pairing-demo`. It demonstrates a complete manual signaling round-trip:
+
+1. On device A, run `npm run dev:demo` and create an offer.
+2. On device B, open the demo over HTTPS, scan device A's offer QR code and create an answer.
+3. On device A, scan device B's answer QR code.
+4. Once WebRTC reports `connected`, send chat messages in either direction.
+
+The page also offers copy/paste fields when a signal is too large for a reliable QR code. Both devices need camera permission to scan the other device's code. Camera access requires a secure context: use `localhost` for local single-device development or serve the demo through HTTPS for two physical devices. A normal HTTP LAN address does not grant camera access in most browsers.
+
+The example uses a public STUN endpoint for demonstration only. Some networks require a TURN relay and will not connect with STUN alone. The offer and answer are not authenticated; only exchange them with the intended device.
+
+- `npm run dev:demo`: start the Vite development server on port 4173.
+- `npm run typecheck:demo`: type-check the example and imported SDK source.
+- `npm run build:demo`: build the static demo into `examples/pairing-demo/dist`.
 
 ## Planned milestones
 
