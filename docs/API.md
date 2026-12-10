@@ -252,6 +252,31 @@ Security options include `authorizePeer`, `authorizeOrigin`, `maxHops`, `maxSeen
 
 CRDT state is bounded and in-memory by default. OR-Set tombstones are retained to preserve remove semantics; there is no causal-stability garbage collector yet. G-Counters cannot decrement. Mesh gossip sends state snapshots, not compact deltas, and is intended for small game state.
 
+## Durable multi-peer CRDT storage
+
+```ts
+import { Database, PersistentMeshCrdtSync } from "./src";
+
+const db = await Database.open({ name: "my-game", adapter: "indexeddb" });
+const durable = await PersistentMeshCrdtSync.open(room, db, {
+  authorizePeer: id => trustedPlayerIds.has(id),
+  requireSignatures: true,
+  signPayload: payload => signWithPrivateKey(payload),
+  verifyPayload: (origin, payload, signature) =>
+    verifyWithTrustedKey(origin, payload, signature)
+});
+
+durable.counter("score").increment(1);
+durable.set<string>("readyPlayers").add("player-a");
+await durable.flush();
+await durable.close();
+db.close();
+```
+
+`PersistentMeshCrdtSync.open(room, database, options)` loads the stored snapshot for the exact game/room scope before returning. It then persists local and remote CRDT changes to the reserved `__gamelink_crdt_snapshots_v1` collection. The database must remain open for the wrapper's lifetime. Use the IndexedDB adapter for reload persistence; the memory adapter only survives while its Database instance remains alive.
+
+`flush()` waits for the current snapshot write and all earlier queued writes. `syncNow()` flushes local storage before broadcasting. `close()` stops listeners, closes the owned MeshCrdtSync instance, and writes one final snapshot; it does not close the Room or Database. The wrapper does not provide cross-device backup, trusted identity, or server authority. The application remains responsible for authorization and signature key management.
+
 ## Room peer management
 
 A `Room` coordinates already-negotiated peer connections on the local host. It does not create invitations or discover players.

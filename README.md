@@ -55,6 +55,27 @@ mesh.close();
 G-Counter and OR-Set are state-based CRDTs: their merge operations are associative, commutative and idempotent. OR-Set removals retain tombstones; configure limits for the expected session size. Mesh forwarding relays through the Room graph, but it does not discover peers or establish WebRTC connections.
 
 Security is application-configured. `requireSignatures` should be enabled with cryptographic `signPayload` and `verifyPayload` implementations and trusted public-key distribution. Signatures authenticate the original frame; they do not encrypt it or make an untrusted game host authoritative. Without signature verification and peer authorization, connected peers must be treated as untrusted.
+
+### Durable multi-peer CRDT state
+
+Use `PersistentMeshCrdtSync` when CRDT state must survive a page reload:
+
+```ts
+import { Database, PersistentMeshCrdtSync } from "./src";
+
+const db = await Database.open({ name: "my-game", adapter: "indexeddb" });
+const durableMesh = await PersistentMeshCrdtSync.open(room, db, {
+  authorizePeer: id => trustedPlayerIds.has(id)
+});
+
+durableMesh.counter("score").increment(1);
+durableMesh.set<string>("readyPlayers").add("player-a");
+await durableMesh.flush(); // Wait until the latest snapshot is stored.
+await durableMesh.close(); // Persists a final snapshot; does not close the Room.
+db.close();
+```
+
+The wrapper loads the game/room-scoped snapshot before exposing the CRDT API and stores later local or remote merges in the supplied database. Use IndexedDB for persistence across reloads; the memory adapter is only process-local. Call `flush()` before suspending or leaving the page when the latest write must be confirmed. Persistence is local to this browser and is not a trusted backup or server authority.
 ### Rooms
 - Host-side `Room` container for already-negotiated peers.
 - Attach and remove peers, send direct messages and broadcast messages.
@@ -336,7 +357,7 @@ The following items are **not implemented as complete features** in the current 
 
 - Room discovery, invitations, matchmaking, lobby and player presence.
 - Hosted signaling infrastructure and deployment-specific signaling protocol.
-- Durable CRDT storage, OR-Set tombstone garbage collection, compact delta-state gossip and authoritative server synchronization.
+- OR-Set tombstone garbage collection, compact delta-state gossip and authoritative server synchronization.
 - Production signaling service and TURN deployment.
 - Cryptographic peer authentication.
 - Broader real-device and cross-browser validation, including restrictive NAT environments.
