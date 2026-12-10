@@ -73,6 +73,18 @@ export class PeerConnection {
     return this.events.on(event, listener);
   }
 
+  get gameId(): string {
+    return this.options.gameId;
+  }
+
+  get roomId(): string {
+    return this.options.roomId;
+  }
+
+  get playerId(): string {
+    return this.options.playerId;
+  }
+
   get connectionState(): RTCPeerConnectionState {
     return this.peer.connectionState;
   }
