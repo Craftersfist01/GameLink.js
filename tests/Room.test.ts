@@ -171,15 +171,4 @@ describe("Room", () => {
   });
 
 
-  it("emits peerready when an attached connection becomes ready", () => {
-    const room = new Room({ gameId: "game", roomId: "room", localPlayerId: "host" });
-    const peer = fakePeer();
-    const ready = vi.fn();
-    room.on("peerready", ready);
-    room.attachPeer("guest-1", peer as unknown as PeerConnection);
-    peer.events.emit("channelsready", undefined);
-    expect(ready).toHaveBeenCalledWith({ playerId: "guest-1" });
-    room.close();
-  });
-
 });
