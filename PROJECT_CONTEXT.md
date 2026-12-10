@@ -36,8 +36,8 @@ Repository: https://github.com/Craftersfist01/GameLink.js
 
 ## Not implemented or not yet production-verified
 
-- QR image creation and full device-to-device QR workflow.
-- Room discovery/invitations; current Room only coordinates already-negotiated peer connections.
+- QR encoding/scanning and a manual offer/answer browser demo are implemented; production-ready device pairing and secure identity verification are not.
+- Room discovery/invitations/lobby and player presence; current Room only coordinates already-negotiated peer connections.
 - Room directory/discovery, invitation flow, lobby and player presence.
 - Application ACK tracking, retries and reconnect (transport-level duplicate message IDs are filtered in a bounded cache).
 - Shared synchronization, operation log, snapshots and conflict handling.
@@ -45,7 +45,7 @@ Repository: https://github.com/Craftersfist01/GameLink.js
 - Signaling server, TURN deployment and authoritative backend.
 - Real-device testing across iPadOS Safari, desktop browsers and restrictive NATs.
 
-Do not claim the current peer primitive is a complete multiplayer system. It represents one peer only. The app must transfer offer/answer strings. A reliable data channel is reliable only while the connection remains alive; the current protocol does not persist or replay messages.
+Do not claim the current peer primitive or pairing demo is a complete multiplayer system. The peer primitive represents one peer only. The demo manually transfers offer/answer strings using QR or copy/paste; it does not authenticate the other device. A reliable data channel is reliable only while the connection remains alive; the current protocol does not persist or replay messages.
 
 ## Coding standards
 
@@ -79,7 +79,7 @@ A feature is done only when its public contract is documented, behavior is teste
 
 1. Local data: migrations, indexes, atomic transactions, import/export and IndexedDB browser tests.
 2. Transport: browser integration tests, signaling-size strategy, improved diagnostics and lifecycle.
-3. Pairing/rooms: QR workflow, room lifecycle and lobby.
+3. Pairing/rooms: production signaling transport, secure peer identity, room lifecycle, invitations and lobby (a QR-based manual demo already exists).
 4. Reliability: ACK policy, deduplication, reconnect, snapshots and operation log.
 5. Game services: chat, teams, turns, timers and score helpers.
 6. Hybrid mode: signaling service, TURN deployment guide and authoritative backend example.
