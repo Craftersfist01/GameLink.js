@@ -29,6 +29,7 @@ Repository: https://github.com/Craftersfist01/GameLink.js
 - Memory and IndexedDB adapters.
 - Typed logical collection facade.
 - One-to-one WebRTC peer connection with offer/answer signaling.
+- Host-side Room container for attaching existing peers, validating claimed sender IDs, direct sends and broadcasts.
 - Separate ordered/reliable and unordered/unreliable data channels.
 - Versioned message envelope, game/room scope validation, size limits and a buffered-amount guard.
 - Unit tests for local storage, lifecycle and signaling/message protocol validation.
@@ -36,7 +37,8 @@ Repository: https://github.com/Craftersfist01/GameLink.js
 ## Not implemented or not yet production-verified
 
 - QR image creation and full device-to-device QR workflow.
-- Room directory, room lifecycle, lobby and player presence.
+- Room discovery/invitations; current Room only coordinates already-negotiated peer connections.
+- Room directory/discovery, invitation flow, lobby and player presence.
 - ACK tracking, retries, deduplication and reconnect.
 - Shared synchronization, operation log, snapshots and conflict handling.
 - IndexedDB indexes, migrations, atomic transactions and browser integration tests.
