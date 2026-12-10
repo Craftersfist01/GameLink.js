@@ -1,7 +1,7 @@
 import { IndexedDBAdapter } from "./IndexedDBAdapter";
 import { MemoryAdapter } from "./MemoryAdapter";
 import { Collection } from "./Collection";
-import type { DatabaseAdapter, DatabaseKey, DatabaseOptions } from "./types";
+import type { DatabaseAdapter, DatabaseKey, DatabaseOptions, DatabaseTransaction } from "./types";
 
 export class Database {
   private constructor(private readonly adapter: DatabaseAdapter) {}
@@ -11,7 +11,7 @@ export class Database {
     const adapter = options.adapter ?? (typeof indexedDB === "undefined" ? "memory" : "indexeddb");
     if (adapter === "memory") return new Database(new MemoryAdapter());
     if (adapter !== "indexeddb") throw new TypeError(`Unsupported database adapter: ${String(adapter)}`);
-    return new Database(await IndexedDBAdapter.open(name, options.version ?? 1));
+    return new Database(await IndexedDBAdapter.open(name, options.version ?? 2, options));
   }
 
   collection<T = unknown>(name: string): Collection<T> {
@@ -20,6 +20,10 @@ export class Database {
 
   get<T>(collection: string, key: DatabaseKey): Promise<T | undefined> {
     return this.adapter.get<T>(collection, key);
+  }
+
+  getByIndex<T>(collection: string, field: string, value: IDBValidKey): Promise<T[]> {
+    return this.adapter.getByIndex<T>(collection, field, value);
   }
 
   set<T>(collection: string, key: DatabaseKey, value: T): Promise<void> {
@@ -36,6 +40,17 @@ export class Database {
 
   clear(collection: string): Promise<void> {
     return this.adapter.clear(collection);
+  }
+
+  /**
+   * Run a group of reads/writes atomically.
+   * In IndexedDB, await only operations on the supplied transaction inside the callback.
+   */
+  transaction<T>(
+    collections: string[],
+    callback: (transaction: DatabaseTransaction) => T | Promise<T>
+  ): Promise<T> {
+    return this.adapter.transaction(collections, callback);
   }
 
   close(): void {
