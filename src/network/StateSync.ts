@@ -289,6 +289,7 @@ export class StateSync {
   ): void {
     if (remember && this.operations.has(operation.operationId)) return;
     this.clock = Math.max(this.clock, operation.clock);
+    if (operation.actorId === this.peer.playerId) this.sequence = Math.max(this.sequence, operation.sequence);
     if (remember) {
       this.operations.set(operation.operationId, cloneJson(operation));
       this.trimOperations();
@@ -332,9 +333,9 @@ export class StateSync {
 
   private compareVersion(a: SyncRecord, b: SyncRecord): number {
     if (a.clock !== b.clock) return a.clock - b.clock;
-    const actor = a.actorId.localeCompare(b.actorId);
+    const actor = a.actorId < b.actorId ? -1 : a.actorId > b.actorId ? 1 : 0;
     if (actor !== 0) return actor;
-    return a.operationId.localeCompare(b.operationId);
+    return a.operationId < b.operationId ? -1 : a.operationId > b.operationId ? 1 : 0;
   }
 
   private parseOperation(input: unknown): SyncOperation {
