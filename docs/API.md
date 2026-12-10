@@ -82,6 +82,49 @@ Two data channels are created by the offerer:
 
 `send()` returns a message ID. It does not mean the other game has processed the message. There is no application ACK, retry, deduplication or persistence across disconnects yet.
 
+## Room peer management
+
+A `Room` coordinates already-negotiated peer connections on the local host. It does not create invitations or discover players.
+
+```ts
+import { Room, PeerConnection } from "./src";
+
+const room = new Room({
+  gameId: "my-game",
+  roomId: "room-1",
+  localPlayerId: "host",
+  maxPeers: 4
+});
+
+// Create/complete a PeerConnection handshake separately for each guest.
+const guestPeer = new PeerConnection({
+  gameId: "my-game",
+  roomId: "room-1",
+  playerId: "host",
+  iceServers: [{ urls: "stun:stun.example.org:3478" }]
+});
+
+room.attachPeer("guest-1", guestPeer);
+room.on("message", ({ playerId, message }) => {
+  console.log(playerId, message.type, message.payload);
+});
+
+room.sendTo("guest-1", "start", { round: 1 });
+const result = room.broadcast("state", { score: 10 });
+console.log(result.sent, result.failed);
+
+room.removePeer("guest-1");
+room.close();
+```
+
+- `attachPeer(remotePlayerId, connection)` checks the local game/room scope and local player ID.
+- Incoming message sender IDs must match the ID supplied to `attachPeer`; mismatches are rejected and reported.
+- `broadcast()` attempts delivery to every attached peer and returns separate `sent` and `failed` lists.
+- `removePeer()` closes the connection by default. Pass `false` to detach without closing it.
+- `close()` is idempotent and closes all attached peers.
+
+The supplied remote player ID is an application-level claim, not cryptographic authentication. Room membership, invitation codes, presence discovery, host migration, reconnect and message acknowledgements are not implemented.
+
 ## Browser requirements and limitations
 
 The peer transport requires browser WebRTC support and a secure context in production. STUN/TURN settings depend on the deployment network. Manual QR signaling can become impractical when SDP and ICE candidates are large. A signaling service is the next step for robust pairing.
