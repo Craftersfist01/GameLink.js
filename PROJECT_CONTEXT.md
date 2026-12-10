@@ -19,26 +19,31 @@ Repository: https://github.com/Craftersfist01/GameLink.js
 - Never describe client-side validation as anti-cheat.
 - Shared concurrent writes require explicit authority and merge semantics.
 - Network payloads are untrusted; validate and bound them.
-- Every resource must be released by idempotent `destroy()`.
+- Every resource must be released by idempotent cleanup.
 
-## Current implementation
+## Current implementation on the development branch
 
-The current branch includes:
 - TypeScript build configuration and CI.
 - Typed event emitter.
 - GameLink lifecycle with concurrent-init protection.
 - Memory and IndexedDB adapters.
 - Typed logical collection facade.
-- Unit tests for core lifecycle and Memory/collection behavior.
+- One-to-one WebRTC peer connection with offer/answer signaling.
+- Separate ordered/reliable and unordered/unreliable data channels.
+- Versioned message envelope, game/room scope validation, size limits and a buffered-amount guard.
+- Unit tests for local storage, lifecycle and signaling/message protocol validation.
 
-Not implemented:
-- IndexedDB indexes, migrations and transactions.
-- WebRTC, QR pairing, signaling, STUN/TURN configuration.
-- Rooms, players, lobby, chat and teams.
-- Network envelope, ACK, deduplication, backpressure and reconnect.
-- Shared sync, operation log, snapshots and conflict handling.
-- Server-authoritative backend and production deployment.
-- Cross-browser/device integration test suite.
+## Not implemented or not yet production-verified
+
+- QR image creation and full device-to-device QR workflow.
+- Room directory, room lifecycle, lobby and player presence.
+- ACK tracking, retries, deduplication and reconnect.
+- Shared synchronization, operation log, snapshots and conflict handling.
+- IndexedDB indexes, migrations, atomic transactions and browser integration tests.
+- Signaling server, TURN deployment and authoritative backend.
+- Real-device testing across iPadOS Safari, desktop browsers and restrictive NATs.
+
+Do not claim the current peer primitive is a complete multiplayer system. It represents one peer only. The app must transfer offer/answer strings. A reliable data channel is reliable only while the connection remains alive; the current protocol does not persist or replay messages.
 
 ## Coding standards
 
@@ -71,8 +76,8 @@ A feature is done only when its public contract is documented, behavior is teste
 ## Engineering sequence
 
 1. Local data: migrations, indexes, atomic transactions, import/export and IndexedDB browser tests.
-2. Transport: WebRTC abstraction, channels, validated envelopes, limits and backpressure.
-3. Pairing/rooms: manual QR signaling, room lifecycle and lobby.
+2. Transport: browser integration tests, signaling-size strategy, improved diagnostics and lifecycle.
+3. Pairing/rooms: QR workflow, room lifecycle and lobby.
 4. Reliability: ACK policy, deduplication, reconnect, snapshots and operation log.
 5. Game services: chat, teams, turns, timers and score helpers.
 6. Hybrid mode: signaling service, TURN deployment guide and authoritative backend example.
