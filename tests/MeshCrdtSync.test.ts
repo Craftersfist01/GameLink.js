@@ -143,6 +143,21 @@ describe("ORSet", () => {
     expect(set.values()).toEqual(["item"]);
     expect(set.exportState().entries[0].tags).toEqual(["actor-a#2"]);
   });
+
+  it("preserves concurrent adds when merging compacted tombstones", () => {
+    const current = new ORSet<string>("actor-a");
+    const concurrent = new ORSet<string>("actor-b");
+    current.add("shared");
+    current.remove("shared");
+    current.compact({ "actor-a": 1 });
+    concurrent.add("shared");
+
+    concurrent.merge(current.exportState());
+    current.merge(concurrent.exportState());
+
+    expect(concurrent.has("shared")).toBe(true);
+    expect(current.has("shared")).toBe(true);
+  });
 });
 
 describe("MeshCrdtSync", () => {
