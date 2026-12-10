@@ -1,6 +1,6 @@
 # Networking and Data Trust Boundaries
 
-GameLink supports a local-only mode and is being extended toward peer-to-peer and hybrid deployments. The transport code in the current branch is an early WebRTC peer primitive, not a complete room or multiplayer system.
+GameLink supports a local-only mode and is being extended toward peer-to-peer and hybrid deployments. The current WebRTC implementation is an early peer primitive, not a complete multiplayer system.
 
 ## Implemented WebRTC peer primitive
 
@@ -10,7 +10,10 @@ GameLink supports a local-only mode and is being extended toward peer-to-peer an
 - Versioned JSON message envelopes.
 - Game/room scope validation for signals and messages.
 - Message-size limits and a buffered-amount backpressure guard.
-- Connection-state, message, error and close events.
+- Application ACK frames for reliable messages.
+- Bounded retransmissions, pending-ACK queue limits and delivery-failure events.
+- Bounded duplicate filtering; duplicate reliable messages are acknowledged again but delivered to application listeners only once within the retention window.
+- Connection-state, message, acknowledgement, delivery-failure, error and close events.
 
 Example handshake:
 
@@ -36,25 +39,29 @@ const answerText = await guest.acceptOffer(offerText);
 // Transfer answerText back to device A, then:
 await host.acceptAnswer(answerText);
 
+host.on("messageacknowledged", ({ messageId }) => console.log("ACK", messageId));
+host.on("messagedeliveryfailed", ({ messageId, error }) => console.error(messageId, error));
 host.on("message", message => console.log(message.type, message.payload));
 guest.on("message", message => console.log(message.type, message.payload));
 ```
 
-The application is responsible for encoding/decoding the returned strings as QR content or transferring them through another signaling path. The current primitive does not generate QR images, create rooms, reconnect peers, acknowledge application messages or synchronize state. ICE gathering is non-trickle and has a configurable timeout. Large SDP strings may not fit in a practical QR code; use a short-lived signaling service for those cases.
+The application is responsible for encoding/decoding the returned strings as QR content or transferring them through another signaling path. The current primitive does not create rooms, reconnect peers, authenticate identities or synchronize shared state. ICE gathering is non-trickle and has a configurable timeout. Large SDP strings may not fit in a practical QR code; use a short-lived signaling service for those cases.
+
+## Reliable message delivery
+
+Reliable application messages are tracked until the remote GameLink peer returns an ACK. If no ACK arrives before the configured timeout, the sender retransmits the same message ID up to the configured retry limit. The defaults are 2 seconds, 3 retries and 256 pending ACKs per peer. The retry queue is bounded.
+
+The receiver sends an ACK for every valid reliable envelope, including duplicates. It emits a duplicate message to application listeners only once within its bounded in-memory deduplication window. Applications can observe `messageacknowledged` and `messagedeliveryfailed`.
+
+An ACK means only that the remote GameLink transport accepted the envelope. It is not proof that the game processed the message, authorized the action or accepted its outcome. ACK state is held in memory and is cleared when the peer connection closes. Messages are not persisted or replayed after disconnection. The unreliable channel intentionally has no ACK/retry guarantee.
+
+A production recovery protocol still needs durable operation IDs/cursors, snapshots, replay policy and explicit reconnect behavior.
 
 ## WebRTC connection setup
 
 WebRTC peers need a signaling path to exchange session descriptions and ICE candidates. Manual QR signaling is one possible exchange method for small sessions, not a scalable room directory or a NAT/firewall bypass.
 
 STUN helps peers discover candidate network paths. TURN relays traffic when direct paths cannot be established. A STUN server alone cannot guarantee connectivity on every network. Pass ICE server configuration from the host application; never embed private TURN credentials in a public bundle.
-
-## Delivery guarantees
-
-An ordered reliable WebRTC DataChannel provides ordered reliable delivery while that channel/session remains alive. It does not persist messages across disconnection or page termination. The unreliable channel intentionally allows loss and reordering and is appropriate only for replaceable state samples.
-
-The current message envelope includes a message ID and per-connection sequence number, but the SDK does not yet implement ACK tracking, retries or deduplication. Do not treat a successful `send()` as proof that the remote game processed the message.
-
-A production recovery protocol needs bounded ACK tracking, retry policy with backoff and expiration, deduplication at the receiver, per-sender cursors, snapshots and replayable operations.
 
 ## Concurrent updates
 
