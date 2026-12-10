@@ -1,6 +1,6 @@
 export type EventListener<T = unknown> = (payload: T) => void;
 
-export class EventEmitter<Events extends Record<string, unknown> = Record<string, unknown>> {
+export class EventEmitter<Events extends object = Record<string, unknown>> {
   private readonly listeners = new Map<keyof Events, Set<EventListener<never>>>();
 
   on<K extends keyof Events>(event: K, listener: EventListener<Events[K]>): () => void {
@@ -14,7 +14,8 @@ export class EventEmitter<Events extends Record<string, unknown> = Record<string
   }
 
   once<K extends keyof Events>(event: K, listener: EventListener<Events[K]>): () => void {
-    const dispose = this.on(event, (payload) => {
+    let dispose = () => undefined;
+    dispose = this.on(event, payload => {
       dispose();
       listener(payload);
     });
