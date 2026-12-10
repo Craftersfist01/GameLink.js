@@ -16,3 +16,5 @@ export {
   serializeSignal
 } from "./network/protocol";
 export type { DeliveryMode, MessageEnvelope, SignalDescription } from "./network/protocol";
+export { Room } from "./network/Room";
+export type { RoomOptions, RoomEvents, RoomBroadcastResult } from "./network/Room";
