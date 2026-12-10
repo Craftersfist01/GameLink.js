@@ -228,7 +228,14 @@ export class ReconnectManager {
         throw new Error("Reconnect callback must return a connected peer with both data channels ready.");
       }
 
-      if (this.options.outbox) await this.options.outbox.attach(nextPeer);
+      if (this.options.outbox) {
+        try {
+          await this.options.outbox.attach(nextPeer);
+        } catch (error) {
+          nextPeer.close();
+          throw error;
+        }
+      }
       if (this.closed) {
         nextPeer.close();
         return false;
