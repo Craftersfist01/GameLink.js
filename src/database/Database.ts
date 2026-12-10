@@ -1,5 +1,6 @@
 import { IndexedDBAdapter } from "./IndexedDBAdapter";
 import { MemoryAdapter } from "./MemoryAdapter";
+import { Collection } from "./Collection";
 import type { DatabaseAdapter, DatabaseKey, DatabaseOptions } from "./types";
 
 export class Database {
@@ -9,7 +10,12 @@ export class Database {
     const name = options.name ?? "gamelink";
     const adapter = options.adapter ?? (typeof indexedDB === "undefined" ? "memory" : "indexeddb");
     if (adapter === "memory") return new Database(new MemoryAdapter());
+    if (adapter !== "indexeddb") throw new TypeError(`Unsupported database adapter: ${String(adapter)}`);
     return new Database(await IndexedDBAdapter.open(name, options.version ?? 1));
+  }
+
+  collection<T = unknown>(name: string): Collection<T> {
+    return new Collection<T>(name, this.adapter);
   }
 
   get<T>(collection: string, key: DatabaseKey): Promise<T | undefined> {
