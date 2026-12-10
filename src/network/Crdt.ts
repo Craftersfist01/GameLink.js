@@ -7,9 +7,12 @@ export interface ORSetEntry<T> {
   tags: string[];
 }
 
+export interface ORSetRemovedRange { start: number; end: number; }
+
 export interface ORSetState<T> {
   entries: ORSetEntry<T>[];
   removed: string[];
+  removedRanges?: Record<string, ORSetRemovedRange[]>;
 }
 
 export type CrdtChangeListener = () => void;
@@ -142,6 +145,7 @@ export class GCounter {
 export class ORSet<T = unknown> {
   private readonly entries = new Map<string, { value: T; tags: Set<string> }>();
   private readonly removed = new Set<string>();
+  private readonly removedRanges = new Map<string, ORSetRemovedRange[]>();
   private sequence = 0;
 
   constructor(
@@ -162,13 +166,13 @@ export class ORSet<T = unknown> {
 
   has(value: T): boolean {
     const entry = this.entries.get(canonicalJson(value));
-    return !!entry && [...entry.tags].some(tag => !this.removed.has(tag));
+    return !!entry && [...entry.tags].some(tag => !this.isRemoved(tag));
   }
 
   values(): T[] {
     const result: T[] = [];
     for (const entry of this.entries.values()) {
-      if ([...entry.tags].some(tag => !this.removed.has(tag))) result.push(cloneValue(entry.value));
+      if ([...entry.tags].some(tag => !this.isRemoved(tag))) result.push(cloneValue(entry.value));
     }
     return result;
   }
@@ -177,7 +181,7 @@ export class ORSet<T = unknown> {
     const key = canonicalJson(value);
     const cloned = JSON.parse(key) as T;
     let entry = this.entries.get(key);
-    if (entry && [...entry.tags].some(tag => !this.removed.has(tag))) return false;
+    if (entry && [...entry.tags].some(tag => !this.isRemoved(tag))) return false;
     if (!entry && this.entries.size >= this.maxEntries) {
       throw new RangeError("ORSet exceeds the configured element limit.");
     }
@@ -196,7 +200,7 @@ export class ORSet<T = unknown> {
   remove(value: T): boolean {
     const entry = this.entries.get(canonicalJson(value));
     if (!entry) return false;
-    const observed = [...entry.tags].filter(tag => !this.removed.has(tag));
+    const observed = [...entry.tags].filter(tag => !this.isRemoved(tag));
     if (observed.length === 0) return false;
     if (this.totalTags() + observed.length > this.maxTags) {
       throw new RangeError("ORSet exceeds the configured tag limit.");
@@ -229,63 +233,143 @@ export class ORSet<T = unknown> {
       parsedEntries.push({ key, value: JSON.parse(key) as T, tags });
     }
     const removed = state.removed.map((tag: unknown) => {
-      if (typeof tag !== "string" || tag.length === 0 || tag.length > 256) {
-        throw new TypeError("Invalid ORSet remove tag.");
-      }
+      if (typeof tag !== "string" || tag.length === 0 || tag.length > 256) throw new TypeError("Invalid ORSet remove tag.");
+      this.parseTag(tag);
       return tag;
     });
     if (new Set(removed).size !== removed.length) throw new TypeError("ORSet remove tags must be unique.");
+
+    const incomingRanges = new Map<string, ORSetRemovedRange[]>();
+    if (state.removedRanges !== undefined) {
+      if (!isPlainObject(state.removedRanges)) throw new TypeError("Invalid ORSet removed ranges.");
+      for (const [actor, ranges] of Object.entries(state.removedRanges)) {
+        validActor(actor);
+        if (!Array.isArray(ranges)) throw new TypeError("Invalid ORSet removed range list.");
+        const parsedRanges = ranges.map((range: unknown) => {
+          if (!isPlainObject(range) || !Number.isSafeInteger(range.start) || !Number.isSafeInteger(range.end)
+            || (range.start as number) <= 0 || (range.end as number) < (range.start as number)) {
+            throw new TypeError("Invalid ORSet removed range.");
+          }
+          return { start: range.start as number, end: range.end as number };
+        });
+        incomingRanges.set(actor, this.normalizeRanges(parsedRanges));
+      }
+    }
 
     const mergedEntries = new Map<string, Set<string>>();
     for (const [key, entry] of this.entries) mergedEntries.set(key, new Set(entry.tags));
     for (const item of parsedEntries) {
       let tags = mergedEntries.get(item.key);
-      if (!tags) {
-        tags = new Set<string>();
-        mergedEntries.set(item.key, tags);
-      }
+      if (!tags) { tags = new Set<string>(); mergedEntries.set(item.key, tags); }
       for (const tag of item.tags) {
         for (const [otherKey, otherTags] of mergedEntries) {
-          if (otherKey !== item.key && otherTags.has(tag)) {
-            throw new TypeError("An ORSet tag cannot identify multiple values.");
-          }
+          if (otherKey !== item.key && otherTags.has(tag)) throw new TypeError("An ORSet tag cannot identify multiple values.");
         }
         tags.add(tag);
       }
     }
+
     const mergedRemoved = new Set([...this.removed, ...removed]);
-    const totalTags = mergedRemoved.size + [...mergedEntries.values()].reduce((sum, tags) => sum + tags.size, 0);
+    const mergedRanges = new Map<string, ORSetRemovedRange[]>();
+    for (const [actor, ranges] of this.removedRanges) mergedRanges.set(actor, [...ranges]);
+    for (const [actor, ranges] of incomingRanges) {
+      mergedRanges.set(actor, this.normalizeRanges([...(mergedRanges.get(actor) ?? []), ...ranges]));
+    }
+
+    // A compacted tombstone suppresses delayed add-tags from stale replicas.
+    for (const [key, tags] of mergedEntries) {
+      for (const tag of [...tags]) {
+        if (mergedRemoved.has(tag) || this.isInRanges(tag, mergedRanges)) tags.delete(tag);
+      }
+      if (tags.size === 0) mergedEntries.delete(key);
+    }
+    for (const tag of [...mergedRemoved]) if (this.isInRanges(tag, mergedRanges)) mergedRemoved.delete(tag);
+
+    const rangeCount = [...mergedRanges.values()].reduce((sum, ranges) => sum + ranges.length, 0);
+    const totalTags = mergedRemoved.size + rangeCount
+      + [...mergedEntries.values()].reduce((sum, tags) => sum + tags.size, 0);
     if (mergedEntries.size > this.maxEntries) throw new RangeError("ORSet exceeds the configured element limit.");
     if (totalTags > this.maxTags) throw new RangeError("ORSet exceeds the configured tag limit.");
 
-    let changed = mergedRemoved.size !== this.removed.size;
+    let changed = mergedRemoved.size !== this.removed.size || mergedEntries.size !== this.entries.size;
+    for (const [actor, ranges] of mergedRanges) {
+      if (canonicalJson(ranges) !== canonicalJson(this.removedRanges.get(actor) ?? [])) changed = true;
+    }
+    for (const actor of this.removedRanges.keys()) if (!mergedRanges.has(actor)) changed = true;
     for (const [key, tags] of mergedEntries) {
       const current = this.entries.get(key);
-      if (!current || tags.size !== current.tags.size) changed = true;
+      if (!current || canonicalJson([...tags].sort()) !== canonicalJson([...current.tags].sort())) changed = true;
     }
     if (!changed) return false;
 
+    const valuesByKey = new Map<string, T>();
+    for (const [key, entry] of this.entries) valuesByKey.set(key, entry.value);
+    for (const item of parsedEntries) valuesByKey.set(item.key, item.value);
+    this.entries.clear();
     for (const [key, tags] of mergedEntries) {
-      let entry = this.entries.get(key);
-      if (!entry) {
-        const parsed = parsedEntries.find(item => item.key === key);
-        if (!parsed) throw new Error("ORSet merge invariant failed.");
-        entry = { value: cloneValue(parsed.value), tags: new Set<string>() };
-        this.entries.set(key, entry);
-      }
-      entry.tags.clear();
-      for (const tag of tags) entry.tags.add(tag);
+      const value = valuesByKey.get(key);
+      if (value === undefined && !valuesByKey.has(key)) throw new Error("ORSet merge invariant failed.");
+      const entry = { value: cloneValue(value as T), tags: new Set<string>() };
       for (const tag of tags) {
-        const match = tag.match(/^(.*)#([1-9][0-9]*)$/);
-        if (match?.[1] === this.actorId) {
-          const sequence = Number(match[2]);
-          if (Number.isSafeInteger(sequence)) this.sequence = Math.max(this.sequence, sequence);
-        }
+        entry.tags.add(tag);
+        const parsedTag = this.parseTag(tag);
+        if (parsedTag.actor === this.actorId) this.sequence = Math.max(this.sequence, parsedTag.sequence);
       }
+      this.entries.set(key, entry);
     }
     this.removed.clear();
     for (const tag of mergedRemoved) this.removed.add(tag);
+    this.removedRanges.clear();
+    for (const [actor, ranges] of mergedRanges) {
+      this.removedRanges.set(actor, ranges);
+      if (actor === this.actorId) for (const range of ranges) this.sequence = Math.max(this.sequence, range.end);
+    }
     return true;
+  }
+
+  /**
+   * Compress stable remove-tags into actor sequence ranges.
+   * The caller must only advance a watermark after every replica that may rejoin
+   * has acknowledged observing all operations up to that actor sequence.
+   */
+  compact(stableVector: Record<string, number>): number {
+    if (!isPlainObject(stableVector)) throw new TypeError("stableVector must be a plain object.");
+    const watermarks = new Map<string, number>();
+    for (const [actor, sequence] of Object.entries(stableVector)) {
+      validActor(actor);
+      if (!Number.isSafeInteger(sequence) || (sequence as number) < 0) {
+        throw new TypeError("Stable vector entries must be non-negative safe integers.");
+      }
+      watermarks.set(actor, sequence as number);
+    }
+
+    let compacted = 0;
+    const ranges = new Map<string, ORSetRemovedRange[]>();
+    for (const [actor, existing] of this.removedRanges) ranges.set(actor, [...existing]);
+    for (const tag of [...this.removed]) {
+      const parsed = this.parseTag(tag);
+      if (parsed.sequence > (watermarks.get(parsed.actor) ?? 0)) continue;
+      ranges.set(parsed.actor, this.normalizeRanges([...(ranges.get(parsed.actor) ?? []), {
+        start: parsed.sequence, end: parsed.sequence
+      }]));
+      this.removed.delete(tag);
+      compacted++;
+    }
+
+    let droppedEntryTags = 0;
+    for (const [key, entry] of this.entries) {
+      for (const tag of [...entry.tags]) {
+        if (this.isInRanges(tag, ranges)) { entry.tags.delete(tag); droppedEntryTags++; }
+      }
+      if (entry.tags.size === 0) this.entries.delete(key);
+    }
+    const before = canonicalJson([...this.removedRanges.entries()].sort(([a], [b]) => a.localeCompare(b)));
+    const after = canonicalJson([...ranges.entries()].sort(([a], [b]) => a.localeCompare(b)));
+    if (compacted === 0 && droppedEntryTags === 0 && before === after) return 0;
+    this.removedRanges.clear();
+    for (const [actor, actorRanges] of ranges) this.removedRanges.set(actor, actorRanges);
+    this.onChange();
+    return compacted;
   }
 
   exportState(): ORSetState<T> {
@@ -296,8 +380,46 @@ export class ORSet<T = unknown> {
           value: cloneValue(entry.value),
           tags: [...entry.tags].sort()
         })),
-      removed: [...this.removed].sort()
+      removed: [...this.removed].sort(),
+      removedRanges: Object.fromEntries([...this.removedRanges.entries()]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([actor, ranges]) => [actor, ranges.map(range => ({ ...range }))]))
     };
+  }
+
+  private parseTag(tag: string): { actor: string; sequence: number } {
+    const match = tag.match(/^(.*)#([1-9][0-9]*)$/);
+    if (!match) throw new TypeError("Invalid ORSet add tag.");
+    validActor(match[1]);
+    const sequence = Number(match[2]);
+    if (!Number.isSafeInteger(sequence)) throw new TypeError("Invalid ORSet add tag sequence.");
+    return { actor: match[1], sequence };
+  }
+
+  private isRemoved(tag: string): boolean {
+    if (this.removed.has(tag)) return true;
+    const parsed = this.parseTag(tag);
+    return (this.removedRanges.get(parsed.actor) ?? []).some(range =>
+      parsed.sequence >= range.start && parsed.sequence <= range.end
+    );
+  }
+
+  private isInRanges(tag: string, ranges: Map<string, ORSetRemovedRange[]>): boolean {
+    const parsed = this.parseTag(tag);
+    return (ranges.get(parsed.actor) ?? []).some(range =>
+      parsed.sequence >= range.start && parsed.sequence <= range.end
+    );
+  }
+
+  private normalizeRanges(ranges: ORSetRemovedRange[]): ORSetRemovedRange[] {
+    const sorted = ranges.map(range => ({ ...range })).sort((a, b) => a.start - b.start);
+    const result: ORSetRemovedRange[] = [];
+    for (const range of sorted) {
+      const previous = result[result.length - 1];
+      if (previous && range.start <= previous.end + 1) previous.end = Math.max(previous.end, range.end);
+      else result.push(range);
+    }
+    return result;
   }
 
   private totalTags(): number {
