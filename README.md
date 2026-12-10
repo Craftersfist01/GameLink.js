@@ -328,7 +328,7 @@ WebRTC requires a signaling step to exchange connection descriptions. QR codes p
 
 A peer-to-peer host is not a trusted authority. Do not rely on client-controlled game state for competitive scores, purchases, rankings or other valuable outcomes. Those require server-side validation and an appropriate authoritative backend.
 
-The current implementation does not provide cryptographic peer identity or authentication. Treat incoming peer data as untrusted input and validate it in your application. Browser tabs may also be throttled or suspended in the background, particularly on mobile devices.
+The SDK provides optional signing and verification hooks for relayed CRDT frames, but it does not distribute trusted keys or authenticate signaling/peer enrollment. Configure a peer allowlist and trusted keys before relying on signatures. Treat all other incoming peer data as untrusted input.
 
 ## Planned work
 
@@ -336,7 +336,7 @@ The following items are **not implemented as complete features** in the current 
 
 - Room discovery, invitations, matchmaking, lobby and player presence.
 - Hosted signaling infrastructure and deployment-specific signaling protocol.
-- Durable shared-state storage, multi-peer replication, CRDTs and authoritative conflict resolution.
+- Durable CRDT storage, OR-Set tombstone garbage collection, compact delta-state gossip and authoritative server synchronization.
 - Production signaling service and TURN deployment.
 - Cryptographic peer authentication.
 - Broader real-device and cross-browser validation, including restrictive NAT environments.
