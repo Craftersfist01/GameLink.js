@@ -1,6 +1,6 @@
 # Current API
 
-This document describes functionality implemented in the repository. Planned room discovery and shared-state synchronization APIs are intentionally omitted.
+This document describes functionality implemented in the repository. Planned room discovery and server-authoritative synchronization are intentionally omitted.
 
 ## GameLink lifecycle
 
@@ -196,6 +196,32 @@ The manager observes the supplied peer. It schedules a retry after `disconnected
 
 The `connect` callback owns signaling and negotiation. It must return a replacement peer with the same `gameId`, `roomId` and local `playerId`, with the WebRTC connection connected and both GameLink channels open. The manager does not implement a signaling protocol or server. A peer entering `closed` is treated as terminal and does not trigger automatic reconnect.
 
+## Shared state synchronization
+
+```ts
+import { StateSync } from "./src";
+
+const sync = new StateSync(peer, {
+  maxOperations: 2000,
+  maxRecords: 2000,
+  maxValueBytes: 16 * 1024,
+  maxSnapshotBytes: 48 * 1024
+});
+sync.on("change", ({ key, value, deleted, source }) => {
+  // Update your game's UI/state from this event.
+});
+sync.set("score", 120);
+sync.delete("temporary");
+const snapshot = sync.exportSnapshot();
+sync.applySnapshot(snapshot);
+sync.close();
+```
+
+`StateSync` listens to `message`, `channelsready` and `close` on one `PeerConnection`. When channels become ready, peers request and exchange snapshots. Local `set()` and `delete()` operations are sent over the reliable channel. `get()` reads one value; `getAll()` returns a detached object. `exportSnapshot()` creates a JSON-serializable snapshot and `applySnapshot()` merges it without replacing newer records.
+
+The conflict comparator is deterministic: larger Lamport clock wins; ties are broken by lexicographically larger actor ID, then operation ID. Deletes use tombstones so older values cannot resurrect deleted keys. The operation log is bounded and duplicate operation IDs are ignored while retained. `close()` removes listeners but does not close the underlying peer.
+
+This first version keeps state and history in memory, limits snapshot size, and synchronizes one peer per instance. It does not provide durable storage, multi-peer relay, CRDT convergence guarantees, game-specific schema validation, peer authentication or server authority. Actor IDs come from local peer configuration and are not cryptographically verified. Validate application data and never trust P2P state for competitive or financial outcomes.
 ## Room peer management
 
 A `Room` coordinates already-negotiated peer connections on the local host. It does not create invitations or discover players.
@@ -237,7 +263,7 @@ room.close();
 - `removePeer()` closes the connection by default. Pass `false` to detach without closing it.
 - `close()` is idempotent and closes all attached peers.
 
-The supplied remote player ID is an application-level claim, not cryptographic authentication. Room membership, invitation codes, presence discovery, host migration and shared-state synchronization are not implemented. The reconnect manager automates retries around an application-provided signaling callback; it does not supply signaling infrastructure.
+The supplied remote player ID is an application-level claim, not cryptographic authentication. Room membership, invitation codes, presence discovery and host migration are not implemented. `StateSync` provides a separate one-peer key/value synchronization primitive. The reconnect manager automates retries around an application-provided signaling callback; it does not supply signaling infrastructure.
 
 ## Browser pairing example
 

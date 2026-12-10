@@ -37,6 +37,7 @@ Repository: https://github.com/Craftersfist01/GameLink.js
 - Application-level ACK frames for reliable messages, bounded retransmission, a capped pending-ACK queue and delivery success/failure events.
 - Persistent reliable outbox with bounded storage, ACK-based removal and replay after a replacement peer becomes ready.
 - Reconnect manager with bounded exponential backoff, recovery cancellation and an application-provided signaling callback.
+- One-peer shared key/value synchronization with bounded operation log, snapshots, tombstones and deterministic last-write-wins conflict resolution.
 - Peer readiness signal when both reliable and unreliable data channels are open.
 - QR-based manual offer/answer browser demo.
 - Unit tests for local storage, lifecycle, signaling/message protocol, peer delivery and room behavior.
@@ -45,7 +46,7 @@ Repository: https://github.com/Craftersfist01/GameLink.js
 
 - Hosted production signaling infrastructure and deployment-specific signaling protocol; reconnect retries are implemented but require an application-provided signaling callback.
 - Room discovery/invitations/lobby and player presence; current Room only coordinates already-negotiated peer connections.
-- Shared synchronization, operation log, snapshots, delta transfer and conflict handling.
+- Durable shared-state persistence, multi-peer relay, CRDT adapters and authoritative synchronization.
 - IndexedDB browser integration tests and broader upgrade/migration fixtures.
 - Production signaling server, TURN deployment and authoritative backend.
 - Cryptographic peer authentication and trusted identity binding.
@@ -88,7 +89,7 @@ A feature is done only when its public contract is documented, behavior is teste
 1. Local data: migration fixtures, import/export and IndexedDB browser integration tests.
 2. Transport: browser integration tests, signaling-size strategy, improved diagnostics and lifecycle.
 3. Pairing/rooms: production signaling transport, secure peer identity, room lifecycle, invitations and lobby (a QR-based manual demo already exists).
-4. Reliability: ACK policy, bounded retries, a persistent at-least-once message outbox and an application-signaled reconnect manager are implemented; next are snapshots and operation-log synchronization.
+4. Reliability and synchronization: ACK policy, bounded retries, a persistent at-least-once message outbox, application-signaled reconnect, and one-peer snapshot/operation synchronization are implemented; next are durable sync storage, multi-peer replication and stronger authority/merge models.
 5. Game services: chat, teams, turns, timers and score helpers.
 6. Hybrid mode: signaling service, TURN deployment guide and authoritative backend example.
 7. 1.0: cross-browser/device testing, security review, stable API and tagged release.

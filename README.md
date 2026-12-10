@@ -22,6 +22,7 @@ GameLink.js provides a consistent foundation for local persistence and browser-g
 - Bounded retransmissions, pending-ACK queue limits and delivery-failure events.
 - Persistent reliable outbox with replay after a new peer connection is established.
 - Reconnect manager with bounded exponential backoff and application-provided signaling.
+- Peer-to-peer shared key/value state with an operation log, snapshots and deterministic conflict resolution.
 - Versioned and size-limited message envelopes.
 - Game and room scope validation.
 - Bounded duplicate filtering and backpressure checks.
@@ -230,6 +231,27 @@ reconnect.close();
 
 The manager retries after `disconnected` or `failed` states using bounded exponential backoff (defaults: 5 attempts, 500 ms initial delay, 15 seconds maximum delay and 20% jitter). It cancels a pending retry if the original peer recovers. The callback must perform the actual offer/answer exchange and return a ready peer with the same game, room and local player IDs. A `closed` peer is treated as an intentional terminal state. This is a reconnect controller, not a hosted signaling service.
 
+## Shared state synchronization
+
+`StateSync` synchronizes a bounded key/value state with one connected peer. Local changes are sent as reliable operations; peers exchange snapshots when the data channels become ready.
+
+```ts
+import { StateSync } from "./src";
+
+const sync = new StateSync(peer);
+sync.on("change", ({ key, deleted, value, source }) => {
+  console.log(key, deleted ? "deleted" : value, source);
+});
+sync.set("score", 120);
+sync.set("player", { name: "Ada", ready: true });
+sync.delete("temporary-value");
+const snapshot = sync.exportSnapshot();
+// Store this snapshot yourself if state must survive a page reload.
+sync.applySnapshot(snapshot);
+sync.close(); // Removes sync listeners; it does not close the peer.
+```
+
+Conflicts use deterministic last-write-wins ordering by Lamport clock, then actor ID, then operation ID. This is a simple register policy, not a CRDT. The state and operation log are in memory; snapshots can be exported for application-managed persistence. Defaults are 2000 records, 2000 retained operations, 16 KiB per value and 48 KiB per snapshot. One `StateSync` instance manages one `PeerConnection`. Peer identity is not authenticated, so do not treat peer-supplied state as authoritative.
 ## Room management
 
 A `Room` manages peers after their WebRTC connections have been negotiated. It provides host-side peer management and message routing; it does not discover or connect players by itself.
@@ -285,8 +307,8 @@ The current implementation does not provide cryptographic peer identity or authe
 The following items are **not implemented as complete features** in the current version:
 
 - Room discovery, invitations, matchmaking, lobby and player presence.
-- Automatic peer reconnection and signaling recovery.
-- Shared-state synchronization, snapshots, operation logs and conflict handling.
+- Hosted signaling infrastructure and deployment-specific signaling protocol.
+- Durable shared-state storage, multi-peer replication, CRDTs and authoritative conflict resolution.
 - Production signaling service and TURN deployment.
 - Cryptographic peer authentication.
 - Broader real-device and cross-browser validation, including restrictive NAT environments.
