@@ -38,7 +38,8 @@ Repository: https://github.com/Craftersfist01/GameLink.js
 - Persistent reliable outbox with bounded storage, ACK-based removal and replay after a replacement peer becomes ready.
 - Reconnect manager with bounded exponential backoff, recovery cancellation and an application-provided signaling callback.
 - One-peer shared key/value synchronization with bounded operation log, snapshots, tombstones and deterministic last-write-wins conflict resolution.
-- Multi-peer state-based CRDT gossip using G-Counter and OR-Set, bounded relay paths, allowlist hooks and optional origin signatures.
+- Multi-peer state-based CRDT gossip using G-Counter and OR-Set, incremental delta frames, bounded relay paths, allowlist hooks and optional origin signatures.
+- OR-Set stable tombstone compaction using actor sequence ranges; stability watermarks are supplied by the application.
 - Database-backed, game/room-scoped CRDT snapshot persistence with load-before-use, queued writes and explicit flush.
 - Peer readiness signal when both reliable and unreliable data channels are open.
 - QR-based manual offer/answer browser demo.
@@ -48,7 +49,7 @@ Repository: https://github.com/Craftersfist01/GameLink.js
 
 - Hosted production signaling infrastructure and deployment-specific signaling protocol; reconnect retries are implemented but require an application-provided signaling callback.
 - Room discovery/invitations/lobby and player presence; current Room only coordinates already-negotiated peer connections.
-- OR-Set tombstone garbage collection, compact delta-state gossip and authoritative server synchronization.
+- Replica membership/stability tracking for automatic tombstone compaction and authoritative server synchronization.
 - IndexedDB browser integration tests and broader upgrade/migration fixtures.
 - Production signaling server, TURN deployment and authoritative backend.
 - Cryptographic peer authentication and trusted identity binding.
@@ -91,7 +92,7 @@ A feature is done only when its public contract is documented, behavior is teste
 1. Local data: migration fixtures, import/export and IndexedDB browser integration tests.
 2. Transport: browser integration tests, signaling-size strategy, improved diagnostics and lifecycle.
 3. Pairing/rooms: production signaling transport, secure peer identity, room lifecycle, invitations and lobby (a QR-based manual demo already exists).
-4. Reliability and synchronization: ACK policy, bounded retries, a persistent at-least-once message outbox, application-signaled reconnect, one-peer snapshot/operation synchronization and bounded multi-peer G-Counter/OR-Set gossip are implemented; next are tombstone compaction, compact deltas and server authority.
+4. Reliability and synchronization: ACK policy, bounded retries, a persistent at-least-once message outbox, application-signaled reconnect, one-peer snapshot/operation synchronization and bounded multi-peer G-Counter/OR-Set gossip are implemented; next are automatic replica stability tracking and server authority.
 5. Game services: chat, teams, turns, timers and score helpers.
 6. Hybrid mode: signaling service, TURN deployment guide and authoritative backend example.
 7. 1.0: cross-browser/device testing, security review, stable API and tagged release.
