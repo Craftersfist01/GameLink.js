@@ -318,7 +318,11 @@ export class ORSet<T = unknown> {
       this.entries.set(key, entry);
     }
     this.removed.clear();
-    for (const tag of mergedRemoved) this.removed.add(tag);
+    for (const tag of mergedRemoved) {
+      this.removed.add(tag);
+      const parsedTag = this.parseTag(tag);
+      if (parsedTag.actor === this.actorId) this.sequence = Math.max(this.sequence, parsedTag.sequence);
+    }
     this.removedRanges.clear();
     for (const [actor, ranges] of mergedRanges) {
       this.removedRanges.set(actor, ranges);
@@ -424,6 +428,7 @@ export class ORSet<T = unknown> {
 
   private totalTags(): number {
     let count = this.removed.size;
+    for (const ranges of this.removedRanges.values()) count += ranges.length;
     for (const entry of this.entries.values()) count += entry.tags.size;
     return count;
   }
