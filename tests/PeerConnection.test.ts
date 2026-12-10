@@ -1,0 +1,166 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { PeerConnection } from "../src/network/PeerConnection";
+import { parseSignal } from "../src/network/protocol";
+
+class FakeDataChannel extends EventTarget {
+  readyState = "open";
+  bufferedAmount = 0;
+  sent: string[] = [];
+
+  constructor(readonly label: string) { super(); }
+
+  send(data: string): void { this.sent.push(data); }
+  close(): void {
+    this.readyState = "closed";
+    this.dispatchEvent(new Event("close"));
+  }
+}
+
+class FakeRTCPeerConnection extends EventTarget {
+  static instances: FakeRTCPeerConnection[] = [];
+  connectionState: RTCPeerConnectionState = "new";
+  signalingState: RTCSignalingState = "stable";
+  iceGatheringState: RTCIceGatheringState = "complete";
+  localDescription: RTCSessionDescriptionInit | null = null;
+  channels: FakeDataChannel[] = [];
+  gatherOnSetLocal = true;
+
+  constructor(_configuration?: RTCConfiguration) {
+    super();
+    FakeRTCPeerConnection.instances.push(this);
+  }
+
+  createDataChannel(label: string): RTCDataChannel {
+    const channel = new FakeDataChannel(label);
+    this.channels.push(channel);
+    return channel as unknown as RTCDataChannel;
+  }
+
+  async createOffer(): Promise<RTCSessionDescriptionInit> {
+    return { type: "offer", sdp: "fake-offer-sdp" };
+  }
+
+  async createAnswer(): Promise<RTCSessionDescriptionInit> {
+    return { type: "answer", sdp: "fake-answer-sdp" };
+  }
+
+  async setLocalDescription(description: RTCSessionDescriptionInit): Promise<void> {
+    this.localDescription = description;
+    this.signalingState = description.type === "offer" ? "have-local-offer" : "stable";
+    if (this.gatherOnSetLocal) {
+      this.iceGatheringState = "complete";
+      this.dispatchEvent(new Event("icegatheringstatechange"));
+    } else {
+      this.iceGatheringState = "gathering";
+    }
+  }
+
+  async setRemoteDescription(description: RTCSessionDescriptionInit): Promise<void> {
+    this.signalingState = description.type === "offer" ? "have-remote-offer" : "stable";
+  }
+
+  close(): void {
+    this.connectionState = "closed";
+    this.signalingState = "closed";
+    this.dispatchEvent(new Event("connectionstatechange"));
+  }
+
+  emitDataChannel(channel: FakeDataChannel): void {
+    const event = new Event("datachannel");
+    Object.defineProperty(event, "channel", { value: channel });
+    this.dispatchEvent(event);
+  }
+}
+
+describe("PeerConnection", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    FakeRTCPeerConnection.instances = [];
+  });
+
+  function setup(): FakeRTCPeerConnection {
+    vi.stubGlobal("RTCPeerConnection", FakeRTCPeerConnection);
+    return FakeRTCPeerConnection.instances[0] ?? new FakeRTCPeerConnection();
+  }
+
+  it("creates a scoped offer and opens the two expected channels", async () => {
+    const nativePeer = setup();
+    const peer = new PeerConnection({ gameId: "game", roomId: "room", playerId: "host" });
+
+    const offer = parseSignal(await peer.createOffer());
+    expect(offer).toMatchObject({ type: "offer", gameId: "game", roomId: "room" });
+    expect(nativePeer.channels.map(channel => channel.label)).toEqual([
+      "gamelink-reliable",
+      "gamelink-unreliable"
+    ]);
+    peer.close();
+  });
+
+  it("sends a versioned message over the selected channel", async () => {
+    const nativePeer = setup();
+    const peer = new PeerConnection({ gameId: "game", roomId: "room", playerId: "host" });
+    await peer.createOffer();
+
+    const id = peer.send("chat", { text: "hello" });
+    const sent = JSON.parse(nativePeer.channels[0].sent[0]) as Record<string, unknown>;
+    expect(sent).toMatchObject({
+      protocol: "gamelink",
+      gameId: "game",
+      roomId: "room",
+      senderId: "host",
+      type: "chat",
+      delivery: "reliable",
+      payload: { text: "hello" }
+    });
+    expect(sent.messageId).toBe(id);
+    expect(sent.sequence).toBe(1);
+
+    peer.send("position", { x: 1 }, "unreliable");
+    expect(nativePeer.channels[1].sent).toHaveLength(1);
+    peer.close();
+  });
+
+  it("rejects a signal for another room and enforces outgoing signal limits", async () => {
+    setup();
+    const peer = new PeerConnection({
+      gameId: "game",
+      roomId: "room",
+      playerId: "guest",
+      maxSignalBytes: 32
+    });
+
+    await expect(peer.acceptOffer(JSON.stringify({
+      protocol: "gamelink",
+      version: 1,
+      gameId: "game",
+      roomId: "other",
+      type: "offer",
+      sdp: "sdp"
+    }))).rejects.toThrow("different game or room");
+    await expect(peer.createOffer()).rejects.toThrow("maximum size");
+    peer.close();
+  });
+
+  it("rejects sending before the channel is open and after close", () => {
+    setup();
+    const peer = new PeerConnection({ gameId: "game", roomId: "room", playerId: "host" });
+    expect(() => peer.send("chat", {})).toThrow("not open");
+    peer.close();
+    expect(() => peer.send("chat", {})).toThrow("closed");
+  });
+
+  it("cancels ICE gathering promptly when the peer is closed", async () => {
+    const nativePeer = setup();
+    nativePeer.gatherOnSetLocal = false;
+    const peer = new PeerConnection({
+      gameId: "game",
+      roomId: "room",
+      playerId: "host",
+      iceGatheringTimeoutMs: 10000
+    });
+    const pending = peer.createOffer();
+    await Promise.resolve();
+    peer.close();
+    await expect(pending).rejects.toThrow("closed during ICE gathering");
+  });
+});
