@@ -2,84 +2,78 @@
 
 ## Mission
 
-Build a reusable, framework-free JavaScript/TypeScript SDK for browser games. It should make local persistence, networking, rooms, multiplayer state, synchronization and common game utilities easy to integrate through one consistent API.
+Build a reusable, framework-independent TypeScript/JavaScript SDK for browser games. It should provide local persistence, transport, rooms, synchronization and common game services without taking over rendering, game rules or the UI.
 
 Repository: https://github.com/Craftersfist01/GameLink.js
 
-## Non-negotiable architecture rules
+## Architecture rules
 
 - The game owns rendering, game loop, physics and game rules.
 - GameLink owns reusable infrastructure only.
 - Keep the core small; optional features are modules.
-- No global browser monkey-patching, no CSS injection and no unsolicited DOM changes.
+- Never monkey-patch browser globals, inject CSS or mutate game-owned DOM.
 - Local-only features must work without a server.
-- WebRTC requires signaling; QR is a manual signaling transport, not a magic network bypass.
+- WebRTC requires signaling; QR is a manual signaling transport, not a NAT/firewall bypass.
 - STUN does not guarantee connectivity. TURN may be necessary.
-- P2P host data is not trusted for competitive outcomes.
-- Do not describe client-side validation as anti-cheat.
-- Shared concurrent writes require explicit authority/merge semantics.
-- Do not silently drop, duplicate or overwrite important operations.
-- All network payloads are untrusted and must be validated and size-limited.
+- A P2P host is not trusted against a malicious host.
+- Never describe client-side validation as anti-cheat.
+- Shared concurrent writes require explicit authority and merge semantics.
+- Network payloads are untrusted; validate and bound them.
 - Every resource must be released by idempotent `destroy()`.
 
 ## Current implementation
 
-Version 0.1.0 is a starting scaffold:
-- TypeScript build configuration.
+The current branch includes:
+- TypeScript build configuration and CI.
 - Typed event emitter.
-- GameLink instance lifecycle.
-- Initial Memory and IndexedDB adapter abstractions.
+- GameLink lifecycle with concurrent-init protection.
+- Memory and IndexedDB adapters.
+- Typed logical collection facade.
+- Unit tests for core lifecycle and Memory/collection behavior.
 
-Before extending database functionality, review IndexedDB schema creation and transaction behavior. Do not assume the current adapters are production-ready. Add tests before changing contracts.
-
-Not implemented yet:
-- WebRTC, QR pairing, signaling, STUN/TURN.
+Not implemented:
+- IndexedDB indexes, migrations and transactions.
+- WebRTC, QR pairing, signaling, STUN/TURN configuration.
 - Rooms, players, lobby, chat and teams.
-- Reliable message protocol, ACK, deduplication and reconnect.
-- Shared synchronization, operation log, snapshots and conflict handling.
-- Remote database/backend adapters.
-- Browser integration tests and CI.
+- Network envelope, ACK, deduplication, backpressure and reconnect.
+- Shared sync, operation log, snapshots and conflict handling.
+- Server-authoritative backend and production deployment.
+- Cross-browser/device integration test suite.
 
 ## Coding standards
 
 - TypeScript strict mode.
-- Prefer small modules with one responsibility.
+- Small modules with one responsibility.
 - Public APIs need exported types and JSDoc.
 - Use `unknown` at untrusted boundaries; validate before casting.
 - Avoid `any` unless an external API forces it and the reason is documented.
-- Use explicit error classes/codes for public failures.
-- Async APIs must document cancellation, timeout and retry behavior.
-- Bound queues, caches and logs.
-- Do not add a runtime dependency without explaining bundle size and maintenance trade-offs.
+- Public failures need explicit error types/codes.
+- Async APIs must document timeout, retry and cancellation behavior.
+- Bound queues, caches, payloads and logs.
+- Do not add runtime dependencies without a bundle-size and maintenance rationale.
 - Tests must cover success, failure, cleanup and concurrent use.
 
-## Required workflow for agents
+## Required workflow
 
 1. Read `README.md`, `SPECIFICATION.md` and this file.
 2. Inspect existing code before editing.
-3. State the exact scope and public API impact.
+3. State scope and public API impact.
 4. Implement one vertical slice at a time.
-5. Add unit tests and update docs in the same change.
+5. Add tests and docs with each feature.
 6. Run `npm run typecheck`, `npm test` and `npm run build`.
-7. Report unimplemented behavior honestly; do not use placeholder methods that appear functional.
+7. Do not claim unimplemented behavior works.
 8. Never commit secrets, credentials or private TURN keys.
 
 ## Definition of done
 
-A feature is done only when:
-- Its public contract is documented.
-- Its behavior is tested.
-- Errors and lifecycle cleanup are covered.
-- It does not break unrelated modules.
-- Browser support and limitations are stated.
-- The example demonstrates actual working behavior.
+A feature is done only when its public contract is documented, behavior is tested, cleanup and failure cases are covered, browser limitations are stated and an example demonstrates actual behavior.
 
-## First engineering priorities
+## Engineering sequence
 
-1. Fix and test IndexedDB schema management; current object-store design needs review before use.
-2. Add test configuration and core/database unit tests.
-3. Define typed error and capability models.
-4. Implement the WebRTC transport behind an interface.
-5. Implement manual QR offer/answer signaling with bounded payload handling.
-6. Add message envelope, validation, ACK/dedup and backpressure.
-7. Add small-room host topology and explicit authority model.
+1. Local data: migrations, indexes, atomic transactions, import/export and IndexedDB browser tests.
+2. Transport: WebRTC abstraction, channels, validated envelopes, limits and backpressure.
+3. Pairing/rooms: manual QR signaling, room lifecycle and lobby.
+4. Reliability: ACK policy, deduplication, reconnect, snapshots and operation log.
+5. Game services: chat, teams, turns, timers and score helpers.
+6. Hybrid mode: signaling service, TURN deployment guide and authoritative backend example.
+7. 1.0: cross-browser/device testing, security review, stable API and tagged release.
