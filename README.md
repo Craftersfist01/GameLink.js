@@ -27,7 +27,7 @@ npm install @gamelink-js/core
 
 ### Local file
 
-Build the library with `npm run build` and copy the required file from `dist/` into your game.
+Build the library with `npm run build` and copy `dist/gamelink.global.js` into your game.
 
 ### CDN
 
@@ -37,7 +37,7 @@ After a tagged release is published, use a pinned version:
 <script src="https://cdn.jsdelivr.net/gh/Craftersfist01/GameLink.js@v0.1.0/dist/gamelink.global.js"></script>
 ```
 
-Do not use an unpinned `@main` URL for production games. CDN output is not available until a release build has been generated and published.
+The classic browser bundle exposes the module exports under the `GameLink` global namespace. The constructor is accessed as `GameLink.GameLink`. CDN output is not available until a release build has been generated and published. Do not use an unpinned `@main` URL for production games.
 
 ## Current API foundation
 
