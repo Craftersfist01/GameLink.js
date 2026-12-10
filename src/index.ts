@@ -34,3 +34,5 @@ export { GCounter, ORSet, canonicalJson } from "./network/Crdt";
 export type { GCounterState, ORSetState, ORSetEntry, CrdtChangeListener } from "./network/Crdt";
 export { MeshCrdtSync } from "./network/MeshCrdtSync";
 export type { MeshCrdtSyncOptions, MeshCrdtSyncEvents, MeshCrdtSnapshot, MeshCrdtFrame } from "./network/MeshCrdtSync";
+
+export { PersistentMeshCrdtSync } from "./network/PersistentMeshCrdtSync";
