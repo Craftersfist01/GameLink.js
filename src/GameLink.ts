@@ -15,6 +15,13 @@ export interface GameLinkEvents {
   destroyed: undefined;
 }
 
+function createId(): string {
+  if (typeof globalThis.crypto?.randomUUID === "function") {
+    return globalThis.crypto.randomUUID();
+  }
+  return `gl_${Date.now().toString(36)}_${Math.random().toString(36).slice(2)}`;
+}
+
 export class GameLink {
   readonly gameId: string;
   readonly playerId: string;
@@ -27,7 +34,7 @@ export class GameLink {
   constructor(private readonly options: GameLinkOptions) {
     if (!options.gameId?.trim()) throw new TypeError("GameLink requires a non-empty gameId.");
     this.gameId = options.gameId;
-    this.playerId = crypto.randomUUID();
+    this.playerId = createId();
     this.playerName = options.playerName ?? "Player";
   }
 
@@ -37,7 +44,6 @@ export class GameLink {
     try {
       this.db = await Database.open({
         name: `gamelink:${this.gameId}`,
-        adapter: "memory",
         ...this.options.database
       });
       this.initialized = true;
@@ -56,7 +62,7 @@ export class GameLink {
 
   async destroy(): Promise<void> {
     if (this.destroyed) return;
-    this.db?.close();
+    if (this.initialized) this.db.close();
     this.events.emit("destroyed", undefined);
     this.events.removeAllListeners();
     this.destroyed = true;
