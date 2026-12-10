@@ -21,7 +21,7 @@ Repository: https://github.com/Craftersfist01/GameLink.js
 - Network payloads are untrusted; validate and bound them.
 - Every resource must be released by idempotent cleanup.
 
-## Current implementation on the development branch
+## Current implementation on main
 
 - TypeScript build configuration and CI.
 - Typed event emitter.
@@ -32,20 +32,22 @@ Repository: https://github.com/Craftersfist01/GameLink.js
 - Host-side Room container for attaching existing peers, validating claimed sender IDs, direct sends and broadcasts.
 - Separate ordered/reliable and unordered/unreliable data channels.
 - Versioned message envelope, game/room scope validation, size limits, bounded duplicate filtering and a buffered-amount guard.
-- Unit tests for local storage, lifecycle and signaling/message protocol validation.
+- Application-level ACK frames for reliable messages, bounded retransmission, a capped pending-ACK queue and delivery success/failure events.
+- QR-based manual offer/answer browser demo.
+- Unit tests for local storage, lifecycle, signaling/message protocol, peer delivery and room behavior.
 
 ## Not implemented or not yet production-verified
 
-- QR encoding/scanning and a manual offer/answer browser demo are implemented; production-ready device pairing and secure identity verification are not.
+- Automatic reconnect, durable outbox and replay across sessions.
 - Room discovery/invitations/lobby and player presence; current Room only coordinates already-negotiated peer connections.
-- Room directory/discovery, invitation flow, lobby and player presence.
-- Application ACK tracking, retries and reconnect (transport-level duplicate message IDs are filtered in a bounded cache).
-- Shared synchronization, operation log, snapshots and conflict handling.
+- Shared synchronization, operation log, snapshots, delta transfer and conflict handling.
 - IndexedDB indexes, migrations, atomic transactions and browser integration tests.
-- Signaling server, TURN deployment and authoritative backend.
+- Production signaling server, TURN deployment and authoritative backend.
+- Cryptographic peer authentication and trusted identity binding.
 - Real-device testing across iPadOS Safari, desktop browsers and restrictive NATs.
+- npm package publication and production-stable 1.0 release.
 
-Do not claim the current peer primitive or pairing demo is a complete multiplayer system. The peer primitive represents one peer only. The demo manually transfers offer/answer strings using QR or copy/paste; it does not authenticate the other device. A reliable data channel is reliable only while the connection remains alive; the current protocol does not persist or replay messages.
+Do not claim the current peer primitive or pairing demo is a complete multiplayer system. The peer primitive represents one peer only. The demo manually transfers offer/answer strings using QR or copy/paste; it does not authenticate the other device. Application ACKs confirm transport receipt only; they do not prove game processing and are not durable across disconnects.
 
 ## Coding standards
 
@@ -67,9 +69,10 @@ Do not claim the current peer primitive or pairing demo is a complete multiplaye
 3. State scope and public API impact.
 4. Implement one vertical slice at a time.
 5. Add tests and docs with each feature.
-6. Run `npm run typecheck`, `npm test` and `npm run build`.
-7. Do not claim unimplemented behavior works.
-8. Never commit secrets, credentials or private TURN keys.
+6. **Update `README.md` in every pull request whenever implementation, behavior, requirements or project status changes.**
+7. Run `npm run typecheck`, `npm test` and `npm run build`.
+8. Do not claim unimplemented behavior works.
+9. Never commit secrets, credentials or private TURN keys.
 
 ## Definition of done
 
@@ -80,7 +83,7 @@ A feature is done only when its public contract is documented, behavior is teste
 1. Local data: migrations, indexes, atomic transactions, import/export and IndexedDB browser tests.
 2. Transport: browser integration tests, signaling-size strategy, improved diagnostics and lifecycle.
 3. Pairing/rooms: production signaling transport, secure peer identity, room lifecycle, invitations and lobby (a QR-based manual demo already exists).
-4. Reliability: ACK policy, deduplication, reconnect, snapshots and operation log.
+4. Reliability: ACK policy and bounded retries are implemented; next are reconnect, durable operation replay, snapshots and operation-log synchronization.
 5. Game services: chat, teams, turns, timers and score helpers.
 6. Hybrid mode: signaling service, TURN deployment guide and authoritative backend example.
 7. 1.0: cross-browser/device testing, security review, stable API and tagged release.
