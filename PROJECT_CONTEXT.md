@@ -39,7 +39,7 @@ Repository: https://github.com/Craftersfist01/GameLink.js
 - Reconnect manager with bounded exponential backoff, recovery cancellation and an application-provided signaling callback.
 - One-peer shared key/value synchronization with bounded operation log, snapshots, tombstones and deterministic last-write-wins conflict resolution.
 - Multi-peer state-based CRDT gossip using G-Counter and OR-Set, incremental delta frames, bounded relay paths, allowlist hooks and optional origin signatures.
-- OR-Set stable tombstone compaction using actor sequence ranges; stability watermarks are supplied by the application.
+- OR-Set stable tombstone compaction using actor sequence ranges; tombstone-aware stability watermarks are supplied by the application, with a persistent unique replica ID.
 - Database-backed, game/room-scoped CRDT snapshot persistence with load-before-use, queued writes and explicit flush.
 - Peer readiness signal when both reliable and unreliable data channels are open.
 - QR-based manual offer/answer browser demo.
