@@ -214,12 +214,16 @@ export class ORSet<T = unknown> {
     if (!isPlainObject(state) || !Array.isArray(state.entries) || !Array.isArray(state.removed)) {
       throw new TypeError("Invalid ORSet state.");
     }
+    if (state.entries.length > this.maxEntries || state.removed.length > this.maxTags) {
+      throw new RangeError("ORSet state exceeds the configured element or tag limit.");
+    }
     const parsedEntries: Array<{ key: string; value: T; tags: string[] }> = [];
     const incomingTagOwners = new Map<string, string>();
     for (const item of state.entries) {
       if (!isPlainObject(item) || !Array.isArray(item.tags) || item.tags.length === 0) {
         throw new TypeError("Invalid ORSet entry.");
       }
+      if (item.tags.length > this.maxTags) throw new RangeError("ORSet entry exceeds the configured tag limit.");
       const key = canonicalJson(item.value);
       const tags = item.tags.map((tag: unknown) => {
         if (typeof tag !== "string" || tag.length === 0 || tag.length > 256) {
@@ -242,9 +246,12 @@ export class ORSet<T = unknown> {
     const incomingRanges = new Map<string, ORSetRemovedRange[]>();
     if (state.removedRanges !== undefined) {
       if (!isPlainObject(state.removedRanges)) throw new TypeError("Invalid ORSet removed ranges.");
-      for (const [actor, ranges] of Object.entries(state.removedRanges)) {
+      const rangeEntries = Object.entries(state.removedRanges);
+      if (rangeEntries.length > this.maxTags) throw new RangeError("ORSet removed ranges exceed the configured actor limit.");
+      for (const [actor, ranges] of rangeEntries) {
         validActor(actor);
         if (!Array.isArray(ranges)) throw new TypeError("Invalid ORSet removed range list.");
+        if (ranges.length > this.maxTags) throw new RangeError("ORSet removed range list exceeds the configured limit.");
         const parsedRanges = ranges.map((range: unknown) => {
           if (!isPlainObject(range) || !Number.isSafeInteger(range.start) || !Number.isSafeInteger(range.end)
             || (range.start as number) <= 0 || (range.end as number) < (range.start as number)) {
