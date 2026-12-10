@@ -152,6 +152,7 @@ describe("MeshCrdtSync", () => {
     const source = new MeshCrdtSync(a as never);
     const target = new MeshCrdtSync(b as never);
     a.connect(b);
+    await vi.waitFor(() => expect(a.sent.length).toBeGreaterThan(0));
     a.sent.length = 0;
     source.counter("score").increment(1);
 
