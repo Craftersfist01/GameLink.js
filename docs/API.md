@@ -76,7 +76,7 @@ peer.close();
 - `maxRememberedMessageIds`: maximum number of received message IDs retained for duplicate filtering; defaults to 4096.
 - `messageIdTtlMs`: how long received message IDs are retained; defaults to 5 minutes.
 
-Offer/answer strings are scoped to the configured game and room. The application must transfer them, for example with a QR encoder. This library does not currently generate QR images.
+Offer/answer strings are scoped to the configured game and room. The SDK core does not generate or scan QR images; the companion browser example in `examples/pairing-demo` demonstrates QR generation, camera scanning and a complete offer/answer round-trip.
 
 Two data channels are created by the offerer:
 - `reliable`: ordered and retransmitted by WebRTC.
@@ -126,6 +126,19 @@ room.close();
 - `close()` is idempotent and closes all attached peers.
 
 The supplied remote player ID is an application-level claim, not cryptographic authentication. Room membership, invitation codes, presence discovery, host migration, reconnect and message acknowledgements are not implemented.
+
+## Browser pairing example
+
+Run the two-device example from the repository root:
+
+```sh
+npm install
+npm run dev:demo
+```
+
+Open the Vite URL on device A and create an offer. Open the same demo on device B, scan the offer and create an answer. Scan that answer on device A. The demo attaches the negotiated peer to a `Room` and enables a small chat in both directions.
+
+The example has manual copy/paste fallbacks for oversized QR payloads. Browser camera access requires HTTPS on physical devices (or localhost during local development). The demo uses a public STUN server but no TURN credentials; networks that block direct connectivity may fail. QR signaling is unauthenticated and should only be shared with the intended peer.
 
 ## Browser requirements and limitations
 
