@@ -23,6 +23,11 @@ export interface MeshCrdtFrame {
 }
 
 export interface MeshCrdtSyncOptions {
+  /**
+   * Stable, unique ID for this CRDT replica. Keep it across reloads while local
+   * state is retained; use a new ID if that state is lost. Defaults to localPlayerId.
+   */
+  replicaId?: string;
   /** Maximum relay hops. Defaults to 8. */
   maxHops?: number;
   /** Maximum recently processed frame IDs. Defaults to 10000. */
@@ -102,6 +107,7 @@ export class MeshCrdtSync {
   private lastPublishedSnapshot?: MeshCrdtSnapshot;
   private publishTail: Promise<void> = Promise.resolve();
   private closed = false;
+  private readonly replicaId: string;
   private readonly maxHops: number;
   private readonly maxSeenFrames: number;
   private readonly maxStateBytes: number;
@@ -114,6 +120,8 @@ export class MeshCrdtSync {
     private readonly room: Room,
     private readonly options: MeshCrdtSyncOptions = {}
   ) {
+    this.replicaId = options.replicaId ?? room.options.localPlayerId;
+    if (!validId(this.replicaId)) throw new TypeError("replicaId must contain between 1 and 128 characters.");
     this.maxHops = options.maxHops ?? 8;
     this.maxSeenFrames = options.maxSeenFrames ?? 10000;
     this.maxStateBytes = options.maxStateBytes ?? 48 * 1024;
@@ -163,7 +171,7 @@ export class MeshCrdtSync {
     let counter = this.counters.get(name);
     if (!counter) {
       this.assertStructureCapacity(this.counters.size + this.sets.size + 1);
-      counter = new GCounter(this.room.options.localPlayerId, () => {
+      counter = new GCounter(this.replicaId, () => {
         this.events.emit("change", { kind: "counter", name, value: counter!.value, source: "local" });
         void this.publishDeltaAsync().catch(error => this.emitError(undefined, error));
       }, this.maxCounterActors);
@@ -179,7 +187,7 @@ export class MeshCrdtSync {
     let set = this.sets.get(name);
     if (!set) {
       this.assertStructureCapacity(this.counters.size + this.sets.size + 1);
-      set = new ORSet<unknown>(this.room.options.localPlayerId, () => {
+      set = new ORSet<unknown>(this.replicaId, () => {
         this.events.emit("change", { kind: "set", name, value: set!.values(), source: "local" });
         void this.publishDeltaAsync().catch(error => this.emitError(undefined, error));
       }, this.maxSetEntries, this.maxSetTags);
@@ -255,7 +263,7 @@ export class MeshCrdtSync {
 
     for (const [name, state] of counterEntries) {
       validName(name);
-      const validator = new GCounter(this.room.options.localPlayerId, () => {}, this.maxCounterActors);
+      const validator = new GCounter(this.replicaId, () => {}, this.maxCounterActors);
       validator.merge(state);
       counters[name] = validator.exportState();
     }
