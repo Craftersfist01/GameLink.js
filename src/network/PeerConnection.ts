@@ -46,11 +46,15 @@ export class PeerConnection {
     if (!options.gameId.trim()) throw new TypeError("gameId must not be empty.");
     if (!options.roomId.trim()) throw new TypeError("roomId must not be empty.");
     if (!options.playerId.trim()) throw new TypeError("playerId must not be empty.");
-    if (options.maxMessageBytes !== undefined && options.maxMessageBytes <= 0) {
-      throw new RangeError("maxMessageBytes must be positive.");
-    }
-    if (options.maxSignalBytes !== undefined && options.maxSignalBytes <= 0) {
-      throw new RangeError("maxSignalBytes must be positive.");
+    for (const [name, value] of Object.entries({
+      maxMessageBytes: options.maxMessageBytes,
+      maxSignalBytes: options.maxSignalBytes,
+      maxBufferedAmount: options.maxBufferedAmount,
+      iceGatheringTimeoutMs: options.iceGatheringTimeoutMs
+    })) {
+      if (value !== undefined && (!Number.isSafeInteger(value) || value <= 0)) {
+        throw new RangeError(`${name} must be a positive safe integer.`);
+      }
     }
 
     if (typeof RTCPeerConnection === "undefined") {
@@ -91,7 +95,7 @@ export class PeerConnection {
       this.assertOpen();
       const sdp = this.peer.localDescription?.sdp;
       if (!sdp) throw new Error("WebRTC did not produce a local offer.");
-      return serializeSignal("offer", sdp, this.options.gameId, this.options.roomId);
+      return serializeSignal("offer", sdp, this.options.gameId, this.options.roomId, this.options.maxSignalBytes);
     } catch (error) {
       this.emitError(error);
       throw toError(error);
@@ -115,7 +119,7 @@ export class PeerConnection {
       this.assertOpen();
       const sdp = this.peer.localDescription?.sdp;
       if (!sdp) throw new Error("WebRTC did not produce a local answer.");
-      return serializeSignal("answer", sdp, this.options.gameId, this.options.roomId);
+      return serializeSignal("answer", sdp, this.options.gameId, this.options.roomId, this.options.maxSignalBytes);
     } catch (error) {
       this.emitError(error);
       throw toError(error);
@@ -148,14 +152,15 @@ export class PeerConnection {
       throw new Error(`The ${delivery} data channel is not open.`);
     }
 
+    const sequence = ++this.sequence;
     const envelope: MessageEnvelope<T> = {
       protocol: GAME_LINK_PROTOCOL,
       protocolVersion: GAME_LINK_PROTOCOL_VERSION,
       gameId: this.options.gameId,
       roomId: this.options.roomId,
-      messageId: this.createMessageId(),
+      messageId: this.createMessageId(sequence),
       senderId: this.options.playerId,
-      sequence: ++this.sequence,
+      sequence,
       sentAt: Date.now(),
       type,
       delivery,
@@ -257,6 +262,7 @@ export class PeerConnection {
   }
 
   private async waitForIceGathering(): Promise<void> {
+    if (this.closed) throw new Error("PeerConnection has been closed.");
     if (this.peer.iceGatheringState === "complete") return;
     const timeoutMs = this.options.iceGatheringTimeoutMs ?? 15000;
 
@@ -264,6 +270,11 @@ export class PeerConnection {
       const cleanup = (): void => {
         clearTimeout(timeout);
         this.peer.removeEventListener("icegatheringstatechange", onChange);
+        unsubscribeClose();
+      };
+      const onClose = (): void => {
+        cleanup();
+        reject(new Error("PeerConnection closed during ICE gathering."));
       };
       const onChange = (): void => {
         if (this.peer.iceGatheringState === "complete") {
@@ -275,6 +286,7 @@ export class PeerConnection {
         cleanup();
         reject(new Error("Timed out while gathering ICE candidates."));
       }, timeoutMs);
+      const unsubscribeClose = this.on("close", onClose);
 
       this.peer.addEventListener("icegatheringstatechange", onChange);
       onChange();
@@ -287,9 +299,9 @@ export class PeerConnection {
     }
   }
 
-  private createMessageId(): string {
+  private createMessageId(sequence: number): string {
     if (typeof globalThis.crypto?.randomUUID === "function") return globalThis.crypto.randomUUID();
-    return `msg_${Date.now().toString(36)}_${this.sequence.toString(36)}`;
+    return `msg_${Date.now().toString(36)}_${sequence.toString(36)}`;
   }
 
   private assertOpen(): void {
