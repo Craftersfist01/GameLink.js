@@ -206,6 +206,10 @@ Target operations:
 
 Remote adapters must be separate packages or optional modules. Credentials and authorization belong to the application/backend, not a public SDK key.
 
+### Implemented CRDT synchronization details
+
+The current G-Counter and OR-Set mesh supports bounded full snapshots and incremental join-compatible deltas. OR-Set stable remove-tags can be compressed into actor sequence ranges, but safe watermarks are supplied by the application; automatic replica membership and causal-stability detection remain future work. A peer that may rejoin must be included in the stability acknowledgement set before compaction advances.
+
 ## 10. Synchronization target
 
 - Initial snapshot.
