@@ -161,6 +161,18 @@ describe("ORSet", () => {
 });
 
 describe("MeshCrdtSync", () => {
+  it("uses a stable replica ID for CRDT actor tags", () => {
+    const local = room("player-account");
+    const sync = new MeshCrdtSync(local as never, { replicaId: "device-installation-1" });
+    sync.counter("score").increment(2);
+    sync.set<string>("ready").add("player-account");
+
+    const snapshot = sync.exportSnapshot();
+    expect(snapshot.counters.score.components["device-installation-1"]).toBe(2);
+    expect(snapshot.sets.ready.entries[0].tags).toEqual(["device-installation-1#1"]);
+    sync.close();
+  });
+
   it("sends incremental deltas after the initial full peer snapshot", async () => {
     const a = room("delta-a");
     const b = room("delta-b");
