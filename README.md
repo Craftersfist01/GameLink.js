@@ -16,6 +16,8 @@ GameLink.js provides a consistent foundation for local persistence and browser-g
 ### Peer networking
 - One-to-one WebRTC `PeerConnection` with offer/answer signaling.
 - Separate reliable/ordered and unreliable/unordered data channels.
+- Application-level acknowledgements for reliable messages.
+- Bounded retransmissions, pending-ACK queue limits and delivery-failure events.
 - Versioned and size-limited message envelopes.
 - Game and room scope validation.
 - Bounded duplicate filtering and backpressure checks.
@@ -123,11 +125,21 @@ await host.acceptAnswer(answer);
 host.on("message", message => {
   console.log(message.type, message.payload);
 });
+host.on("messageacknowledged", ({ messageId }) => {
+  console.log("Remote transport acknowledged", messageId);
+});
+host.on("messagedeliveryfailed", ({ messageId, error }) => {
+  console.error("Delivery failed", messageId, error);
+});
 
 guest.send("hello", { text: "Hi!" });
 ```
 
-The example uses non-trickle ICE gathering: the signaling description is returned after ICE gathering completes. Depending on the network, the resulting signaling text can be too large for a QR code. The application can use copy/paste or another signaling transport instead.
+Reliable messages receive a GameLink-level ACK and are retransmitted up to a bounded retry limit. Defaults are a 2-second ACK timeout, 3 retries and 256 messages awaiting acknowledgement. Tune these with `ackTimeoutMs`, `maxRetries` and `maxPendingAcks` in `PeerConnectionOptions`. Applications should observe `messageacknowledged` and `messagedeliveryfailed`.
+
+An ACK means the remote GameLink transport accepted the message envelope. It does not prove that the remote game processed the message or that its payload was valid for the game. ACK tracking and retries exist only for the lifetime of the current peer connection; messages are not persisted or replayed after a disconnect. The unreliable channel intentionally has no ACK/retry guarantee.
+
+The SDK returns signaling strings; the application supplies the QR encoder or signaling transport. ICE gathering is non-trickle, so large SDP strings may not fit in a QR code.
 
 ## Room management
 
@@ -136,25 +148,14 @@ A `Room` manages peers after their WebRTC connections have been negotiated. It p
 ```ts
 import { Room } from "./src";
 
-const room = new Room({
-  gameId: "my-game",
-  roomId: "room-1",
-  localPlayerId: "host",
-  maxPeers: 4
-});
-
-// Attach a PeerConnection after its handshake is complete.
+const room = new Room({ gameId: "my-game", roomId: "room-1", localPlayerId: "host", maxPeers: 4 });
 room.attachPeer("guest-1", guestPeer);
-
-room.on("message", ({ playerId, message }) => {
-  console.log(playerId, message);
-});
-
+room.on("message", ({ playerId, message }) => console.log(playerId, message));
 room.broadcast("round-start", { round: 1 });
 room.close();
 ```
 
-See [Current API](./docs/API.md) for the exact public API and behavior.
+`Room` manages already-connected peers only; it is not a matchmaking, invitation, authentication or reconnect service. See [Current API](./docs/API.md) for the full contract.
 
 ## Two-device QR pairing demo
 
@@ -180,7 +181,7 @@ The demo also provides copy/paste fields if the signaling text is too large or Q
 - Camera access requires a secure browser context. Use `localhost` for local development on one device or serve the demo over HTTPS when using physical devices.
 - A plain HTTP LAN address generally does not grant camera access.
 - The demo configures a public STUN service for demonstration. STUN is not a relay; some networks require a TURN server and will fail without one.
-- QR offer/answer exchange does not authenticate the other peer. Only exchange signaling data with the intended device.
+- The offer and answer are not authenticated; only exchange signaling data with the intended device.
 
 ## Network and security boundaries
 
@@ -195,7 +196,7 @@ The current implementation does not provide cryptographic peer identity or authe
 The following items are **not implemented as complete features** in the current version:
 
 - Room discovery, invitations, matchmaking, lobby and player presence.
-- Application-level acknowledgements, retry policy and automatic reconnect.
+- Automatic reconnect and durable message replay across sessions.
 - Shared-state synchronization, snapshots, operation logs and conflict handling.
 - Production signaling service and TURN deployment.
 - Cryptographic peer authentication.
