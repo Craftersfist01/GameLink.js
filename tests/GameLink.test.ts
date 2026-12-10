@@ -19,10 +19,33 @@ describe("GameLink", () => {
 
     await game.destroy();
     expect(game.isInitialized).toBe(false);
+    expect(game.isDestroyed).toBe(true);
     await expect(game.init()).rejects.toThrow("destroyed");
   });
 
-  it("requires a gameId", () => {
+  it("shares one initialization across concurrent callers", async () => {
+    const game = new GameLink({
+      gameId: "concurrent-game",
+      database: { adapter: "memory" }
+    });
+    const ready = vi.fn();
+    game.on("ready", ready);
+
+    const [first, second, third] = await Promise.all([
+      game.init(),
+      game.init(),
+      game.init()
+    ]);
+
+    expect(first).toBe(game);
+    expect(second).toBe(game);
+    expect(third).toBe(game);
+    expect(ready).toHaveBeenCalledTimes(1);
+    await game.destroy();
+  });
+
+  it("requires a gameId and rejects blank player names", () => {
     expect(() => new GameLink({ gameId: " " })).toThrow("gameId");
+    expect(() => new GameLink({ gameId: "game", playerName: " " })).toThrow("playerName");
   });
 });

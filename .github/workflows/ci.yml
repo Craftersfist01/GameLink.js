@@ -18,9 +18,17 @@ jobs:
           node-version: 20
       - name: Install dependencies
         run: npm install
+      - name: Dependency audit (fail on high/critical)
+        run: |
+          npm audit --json > npm-audit.json || true
+          node -e 'const a=require("./npm-audit.json"); const v=a.metadata?.vulnerabilities ?? {}; console.log("Dependency audit:", JSON.stringify(v)); for (const [name, item] of Object.entries(a.vulnerabilities ?? {})) console.log(`${name}: ${item.severity}; fixAvailable=${JSON.stringify(item.fixAvailable)}`); if ((v.high ?? 0) > 0 || (v.critical ?? 0) > 0) process.exit(1)'
       - name: Typecheck
         run: npm run typecheck
+      - name: Demo typecheck
+        run: npm run typecheck:demo
       - name: Unit tests
         run: npm test
-      - name: Build bundles
+      - name: Build library
         run: npm run build
+      - name: Build QR pairing demo
+        run: npm run build:demo

@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#111827" />
+    <title>GameLink – QR Pairing Demo</title>
+  </head>
+  <body>
+    <main class="page">
+      <header class="hero">
+        <p class="eyebrow">GAMELINK.JS · BROWSER DEMO</p>
+        <h1>Geräte per QR-Code verbinden</h1>
+        <p>Öffne diese Seite auf zwei Geräten. Gerät A erstellt ein Angebot, Gerät B scannt es und zeigt eine Antwort, die Gerät A anschließend scannt.</p>
+        <p class="notice">Demo-Hinweis: QR-Codes enthalten WebRTC-Verbindungsdaten. Teile sie nur mit dem gewünschten Gegenüber. Die Demo bietet keine Anmeldung oder kryptografische Identitätsprüfung.</p>
+      </header>
+
+      <div class="columns">
+        <section class="panel" aria-labelledby="host-heading">
+          <div class="panel-heading">
+            <span class="step">01</span>
+            <div>
+              <h2 id="host-heading">Gerät A – Raum erstellen</h2>
+              <p>Erstellt ein einmaliges Verbindungsangebot.</p>
+            </div>
+          </div>
+          <label for="host-id">Spieler-ID</label>
+          <input id="host-id" value="host" maxlength="32" autocomplete="off" />
+          <button id="create-offer" class="primary">QR-Angebot erstellen</button>
+          <div class="qr-frame">
+            <canvas id="offer-qr" aria-label="QR-Code mit Verbindungsangebot" hidden></canvas>
+            <p id="offer-qr-hint" class="hint">Noch kein Angebot erstellt.</p>
+          </div>
+          <label for="offer-text">Angebot (manuelle Alternative)</label>
+          <textarea id="offer-text" rows="4" readonly placeholder="Das Angebot erscheint hier."></textarea>
+          <button id="copy-offer" class="secondary" disabled>Angebot kopieren</button>
+
+          <hr />
+          <h3>Antwort von Gerät B einlesen</h3>
+          <button id="scan-answer" class="secondary" disabled>Kamera öffnen und Antwort scannen</button>
+          <div id="host-scanner" class="scanner" hidden></div>
+          <label for="answer-input">Oder Antwort hier einfügen</label>
+          <textarea id="answer-input" rows="4" placeholder="Antwort-Text einfügen …"></textarea>
+          <button id="accept-answer" class="primary" disabled>Antwort übernehmen</button>
+          <p id="host-status" class="status" data-state="idle">Warte auf ein Angebot.</p>
+
+          <div class="chat">
+            <h3>Nachricht an Gerät B</h3>
+            <div id="host-log" class="log" aria-live="polite"></div>
+            <div class="chat-row">
+              <input id="host-message" placeholder="Nachricht …" maxlength="500" />
+              <button id="host-send" disabled>Senden</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel" aria-labelledby="guest-heading">
+          <div class="panel-heading">
+            <span class="step">02</span>
+            <div>
+              <h2 id="guest-heading">Gerät B – beitreten</h2>
+              <p>Scannt das Angebot und erzeugt die Antwort.</p>
+            </div>
+          </div>
+          <label for="guest-id">Spieler-ID</label>
+          <input id="guest-id" value="guest" maxlength="32" autocomplete="off" />
+          <button id="scan-offer" class="primary">Kamera öffnen und Angebot scannen</button>
+          <div id="guest-scanner" class="scanner" hidden></div>
+          <label for="guest-offer-input">Oder Angebot hier einfügen</label>
+          <textarea id="guest-offer-input" rows="4" placeholder="Angebot-Text einfügen …"></textarea>
+          <button id="accept-offer" class="secondary">Angebot übernehmen</button>
+
+          <div class="qr-frame">
+            <canvas id="answer-qr" aria-label="QR-Code mit Verbindungsantwort" hidden></canvas>
+            <p id="answer-qr-hint" class="hint">Nach dem Einlesen des Angebots erscheint hier die Antwort.</p>
+          </div>
+          <label for="answer-text">Antwort (manuelle Alternative)</label>
+          <textarea id="answer-text" rows="4" readonly placeholder="Die Antwort erscheint hier."></textarea>
+          <button id="copy-answer" class="secondary" disabled>Antwort kopieren</button>
+          <p id="guest-status" class="status" data-state="idle">Warte auf ein Angebot.</p>
+
+          <div class="chat">
+            <h3>Nachricht an Gerät A</h3>
+            <div id="guest-log" class="log" aria-live="polite"></div>
+            <div class="chat-row">
+              <input id="guest-message" placeholder="Nachricht …" maxlength="500" />
+              <button id="guest-send" disabled>Senden</button>
+            </div>
+          </div>
+        </section>
+      </div>
+      <footer>
+        <p>Verwendet WebRTC mit STUN-Unterstützung. STUN reicht nicht in jedem Netzwerk; ohne passenden TURN-Server kann die Verbindung scheitern. Die QR-Kopplung ist ein Demo-Ablauf, keine produktionsreife Lobby.</p>
+      </footer>
+    </main>
+    <script type="module" src="/main.ts"></script>
+  </body>
+</html>

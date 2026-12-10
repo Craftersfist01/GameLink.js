@@ -15,20 +15,34 @@
       "require": "./dist/gamelink.cjs"
     }
   },
-  "files": ["dist", "README.md", "LICENSE"],
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
   "scripts": {
     "build": "tsup",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "dev": "tsup --watch"
+    "dev": "tsup --watch",
+    "dev:demo": "vite --config examples/pairing-demo/vite.config.ts --host 0.0.0.0",
+    "build:demo": "vite build --config examples/pairing-demo/vite.config.ts",
+    "typecheck:demo": "tsc --noEmit -p examples/pairing-demo/tsconfig.json"
   },
   "devDependencies": {
     "tsup": "^8.3.5",
     "typescript": "^5.7.2",
-    "vitest": "^2.1.8"
+    "vitest": "^4.1.12",
+    "@types/qrcode": "^1.5.5",
+    "html5-qrcode": "^2.3.8",
+    "qrcode": "^1.5.4",
+    "vite": "^7.0.0"
   },
   "engines": {
     "node": ">=18"
+  },
+  "overrides": {
+    "esbuild": "0.28.2"
   }
 }
