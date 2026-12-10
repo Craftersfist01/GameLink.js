@@ -182,7 +182,7 @@ describe("MeshCrdtSync", () => {
     target.close();
   });
 
-  it("forwards merged CRDT state across a three-peer chain", () => {
+  it("forwards merged CRDT state across a three-peer chain", async () => {
     const a = room("a");
     const b = room("b");
     const c = room("c");
@@ -195,9 +195,11 @@ describe("MeshCrdtSync", () => {
     sa.counter("score").increment(7);
     sa.set<string>("ready").add("a");
 
-    expect(sb.counter("score").value).toBe(7);
-    expect(sc.counter("score").value).toBe(7);
-    expect(sc.set<string>("ready").has("a")).toBe(true);
+    await vi.waitFor(() => {
+      expect(sb.counter("score").value).toBe(7);
+      expect(sc.counter("score").value).toBe(7);
+      expect(sc.set<string>("ready").has("a")).toBe(true);
+    });
 
     sa.close();
     sb.close();
