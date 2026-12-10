@@ -222,6 +222,36 @@ sync.close();
 The conflict comparator is deterministic: larger Lamport clock wins; ties are broken by lexicographically larger actor ID, then operation ID. Deletes use tombstones so older values cannot resurrect deleted keys. The operation log is bounded and duplicate operation IDs are ignored while retained. `close()` removes listeners but does not close the underlying peer.
 
 This first version keeps state and history in memory, limits snapshot size, and synchronizes one peer per instance. It does not provide durable storage, multi-peer relay, CRDT convergence guarantees, game-specific schema validation, peer authentication or server authority. Actor IDs come from local peer configuration and are not cryptographically verified. Validate application data and never trust P2P state for competitive or financial outcomes.
+## Multi-peer CRDT synchronization
+
+```ts
+import { MeshCrdtSync } from "./src";
+
+const mesh = new MeshCrdtSync(room, {
+  authorizePeer: playerId => trustedPlayerIds.has(playerId),
+  authorizeOrigin: (originId, relayPeerId) => trustedPlayerIds.has(originId) && trustedPlayerIds.has(relayPeerId),
+  requireSignatures: true,
+  signPayload: async canonical => signWithPrivateKey(canonical),
+  verifyPayload: async (origin, canonical, signature) => verifyWithTrustedKey(origin, canonical, signature)
+});
+const score = mesh.counter("score");
+score.increment(1);
+const readyPlayers = mesh.set<string>("readyPlayers");
+readyPlayers.add("player-a");
+await mesh.syncNow();
+const saved = mesh.exportSnapshot();
+mesh.applySnapshot(saved);
+mesh.close();
+```
+
+`MeshCrdtSync` listens to Room messages and `peerready`. It sends the current state to newly ready peers and forwards unseen frames to peers not already in the relay path. Each frame has a bounded hop path and a bounded replay cache. The Room must already contain negotiated peer connections; this class does not perform discovery or signaling.
+
+`GCounter` supports positive increments and merges each actor component using `max`. `ORSet` supports `add`, `remove`, `has` and `values`; removal tombstones only add-tags observed by that replica, so a concurrent unseen add survives. Both are state-based CRDTs with associative, commutative and idempotent merge operations.
+
+Security options include `authorizePeer`, `authorizeOrigin`, `maxHops`, `maxSeenFrames`, `maxStateBytes`, actor/element/tag limits and optional asynchronous signature hooks. Set `requireSignatures: true` and provide real cryptographic sign/verify functions backed by trusted keys for authenticated origins. The SDK does not distribute keys. Signatures cover immutable frame content, while relay path metadata can change. WebRTC transport encryption is not a substitute for application-level identity.
+
+CRDT state is bounded and in-memory by default. OR-Set tombstones are retained to preserve remove semantics; there is no causal-stability garbage collector yet. G-Counters cannot decrement. Mesh gossip sends state snapshots, not compact deltas, and is intended for small game state.
+
 ## Room peer management
 
 A `Room` coordinates already-negotiated peer connections on the local host. It does not create invitations or discover players.
