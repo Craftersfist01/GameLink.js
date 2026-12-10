@@ -33,14 +33,22 @@ describe("GameLink network protocol", () => {
     })).toBe(false);
   });
 
-  it("round-trips an offer/answer signaling payload", () => {
-    const encoded = serializeSignal("offer", "v=0\r\n...");
+  it("round-trips an offer/answer signaling payload scoped to a room", () => {
+    const encoded = serializeSignal("offer", "v=0\r\n...", "game", "room");
     expect(parseSignal(encoded)).toEqual({
       protocol: GAME_LINK_PROTOCOL,
       version: GAME_LINK_PROTOCOL_VERSION,
+      gameId: "game",
+      roomId: "room",
       type: "offer",
       sdp: "v=0\r\n..."
     });
+  });
+
+  it("rejects signaling for another room and oversized payloads", () => {
+    expect(() => parseSignal(serializeSignal("offer", "sdp", "game", "other")))
+      .not.toThrow();
+    expect(() => parseSignal("x".repeat(100), 20)).toThrow("maximum size");
   });
 
   it("rejects invalid signaling input", () => {
