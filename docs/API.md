@@ -125,6 +125,8 @@ peer.close();
 - `maxRetries`: retransmissions after the initial reliable send; defaults to 3. Set to `0` to disable retries while retaining ACK reporting.
 - `maxPendingAcks`: maximum number of reliable messages awaiting ACK; defaults to 256.
 
+`peer.isReady` is true when both GameLink data channels are open. The `channelsready` event is emitted once both channels have opened.
+
 Offer/answer strings are scoped to the configured game and room. The SDK core does not generate or scan QR images; the companion browser example in `examples/pairing-demo` demonstrates QR generation, camera scanning and a complete offer/answer round-trip.
 
 Two data channels are created by the offerer:
@@ -134,6 +136,33 @@ Two data channels are created by the offerer:
 `send()` returns a message ID. For reliable messages, that ID can later be reported through `messageacknowledged` or `messagedeliveryfailed`. The ACK confirms that the remote GameLink transport accepted the message envelope; it does not mean the remote game processed it or accepted its meaning. ACKs and retries are scoped to the current connection and are not persisted across disconnects. Duplicate reliable messages are acknowledged again but emitted to the application only once within the bounded in-memory deduplication window. The `pendingAcknowledgementCount` getter reports the current number of reliable messages awaiting ACK.
 
 The retry queue is bounded. If the connection closes, the retry limit is reached, or a retry send fails, the SDK emits `messagedeliveryfailed`. The application decides whether and how to recover from that failure.
+
+### Durable reliable outbox
+
+```ts
+import { ReliableOutbox } from "./src";
+
+const outbox = new ReliableOutbox(game.db, {
+  gameId: "my-game",
+  roomId: "room-1",
+  maxEntries: 1000,
+  maxEntryBytes: 64 * 1024,
+  maxInFlight: 64
+});
+
+// Persists the item before attempting to send it.
+const entryId = await outbox.enqueue("round-finished", { score: 120 });
+
+// Attach after completing the WebRTC offer/answer handshake.
+await outbox.attach(peer);
+
+// On a later connection, attach the new PeerConnection to the same outbox.
+outbox.close(); // Retains queued entries in the database.
+```
+
+The outbox stores reliable messages in the supplied GameLink database and removes them only after a transport ACK. It replays persisted entries when attached to a peer whose `channelsready` event has fired. `attach()` validates game and room scope. `flush()` can be called to retry entries after a temporary send failure. `detach()` or `close()` removes listeners but does not delete queued data. `count()` returns the number of queued entries in this game/room scope.
+
+Delivery is at-least-once, not exactly-once. If the receiver processed a message but its ACK was lost, replay may deliver it again. Applications should include idempotency in game-level operations. The outbox does not establish signaling or create a replacement peer; the application must negotiate a new `PeerConnection` and attach it to the same outbox. Defaults are 1000 persisted entries, 64 KiB per entry and 64 messages in flight.
 
 ## Room peer management
 
@@ -176,7 +205,7 @@ room.close();
 - `removePeer()` closes the connection by default. Pass `false` to detach without closing it.
 - `close()` is idempotent and closes all attached peers.
 
-The supplied remote player ID is an application-level claim, not cryptographic authentication. Room membership, invitation codes, presence discovery, host migration, automatic reconnect and shared-state synchronization are not implemented.
+The supplied remote player ID is an application-level claim, not cryptographic authentication. Room membership, invitation codes, presence discovery, host migration, automatic reconnect and shared-state synchronization are not implemented. The durable outbox can replay messages after the application establishes a replacement peer, but it does not perform that reconnection itself.
 
 ## Browser pairing example
 
