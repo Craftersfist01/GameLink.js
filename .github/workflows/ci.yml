@@ -18,6 +18,10 @@ jobs:
           node-version: 20
       - name: Install dependencies
         run: npm install
+      - name: Dependency audit (report only)
+        run: |
+          npm audit --json > npm-audit.json || true
+          node -e 'const a=require("./npm-audit.json"); console.log("Dependency audit:", JSON.stringify(a.metadata?.vulnerabilities)); for (const [name, v] of Object.entries(a.vulnerabilities ?? {})) console.log(`${name}: ${v.severity}; fixAvailable=${JSON.stringify(v.fixAvailable)}`)'
       - name: Typecheck
         run: npm run typecheck
       - name: Unit tests
