@@ -1,5 +1,4 @@
 import { Database } from "../database/Database";
-import { EventEmitter } from "../core/EventEmitter";
 import { canonicalJson } from "./Crdt";
 import { MeshCrdtSync } from "./MeshCrdtSync";
 import type { MeshCrdtSnapshot, MeshCrdtSyncEvents, MeshCrdtSyncOptions } from "./MeshCrdtSync";
@@ -12,15 +11,12 @@ function toError(value: unknown): Error {
 }
 
 /**
- * Adds IndexedDB/database-backed snapshot persistence to MeshCrdtSync.
- *
- * Open this wrapper with PersistentMeshCrdtSync.open() before using its CRDTs.
- * The wrapper owns the MeshCrdtSync instance and closes its listeners on close().
+ * Database-backed persistence for multi-peer CRDT snapshots.
+ * Open this wrapper before using the CRDTs; it owns the MeshCrdtSync instance.
  */
 export class PersistentMeshCrdtSync {
   private readonly sync: MeshCrdtSync;
   private readonly key: string;
-  private readonly unsubscribe: () => void;
   private saveTail: Promise<void> = Promise.resolve();
   private closed = false;
 
@@ -30,12 +26,17 @@ export class PersistentMeshCrdtSync {
     options: MeshCrdtSyncOptions
   ) {
     this.key = canonicalJson([room.options.gameId, room.options.roomId]);
-    this.sync = new MeshCrdtSync(room, options);
-    this.unsubscribe = this.sync.on("change", () => this.scheduleSave());
+    this.sync = new MeshCrdtSync(room, {
+      ...options,
+      persistSnapshot: async snapshot => {
+        await options.persistSnapshot?.(snapshot);
+        await this.enqueueSave(snapshot);
+      }
+    });
   }
 
   /**
-   * Load the room snapshot before exposing the CRDT API.
+   * Load the game/room snapshot before returning the CRDT API.
    * Use a Database opened with the IndexedDB adapter for persistence across reloads.
    */
   static async open(
@@ -50,9 +51,10 @@ export class PersistentMeshCrdtSync {
     try {
       if (saved !== undefined) durable.sync.applySnapshot(saved);
       await durable.flush();
+      // Also synchronize peers that were already ready before this wrapper opened.
+      await durable.sync.syncNow();
       return durable;
     } catch (error) {
-      durable.unsubscribe();
       durable.sync.close();
       throw error;
     }
@@ -84,7 +86,6 @@ export class PersistentMeshCrdtSync {
   applySnapshot(snapshot: unknown): void {
     this.assertOpen();
     this.sync.applySnapshot(snapshot);
-    this.scheduleSave();
   }
 
   /** Persist the latest snapshot and wait for all earlier writes to finish. */
@@ -106,24 +107,9 @@ export class PersistentMeshCrdtSync {
   async close(): Promise<void> {
     if (this.closed) return;
     const finalSnapshot = this.sync.exportSnapshot();
-    this.unsubscribe();
     this.sync.close();
     this.closed = true;
     await this.enqueueSave(finalSnapshot);
-  }
-
-  private scheduleSave(): void {
-    if (this.closed) return;
-    let snapshot: MeshCrdtSnapshot;
-    try {
-      snapshot = this.sync.exportSnapshot();
-    } catch (error) {
-      this.sync.events.emit("error", { error: toError(error) });
-      return;
-    }
-    void this.enqueueSave(snapshot).catch(error => {
-      this.sync.events.emit("error", { error: toError(error) });
-    });
   }
 
   private enqueueSave(snapshot: MeshCrdtSnapshot): Promise<void> {
