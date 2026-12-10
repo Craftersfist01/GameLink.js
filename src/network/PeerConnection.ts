@@ -213,6 +213,7 @@ export class PeerConnection {
     this.peer.removeEventListener("connectionstatechange", this.handleStateChange);
     this.peer.removeEventListener("datachannel", this.handleDataChannel);
     this.peer.close();
+    this.receivedMessageIds.clear();
     this.events.emit("close", undefined);
     this.events.removeAllListeners();
   }
