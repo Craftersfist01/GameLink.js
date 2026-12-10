@@ -73,7 +73,7 @@ export function parseSignal(value: string, maxBytes = 128 * 1024): SignalDescrip
     throw new TypeError("Invalid or incompatible GameLink signal.");
   }
 
-  return signal as SignalDescription;
+  return signal as unknown as SignalDescription;
 }
 
 export function serializeSignal(
