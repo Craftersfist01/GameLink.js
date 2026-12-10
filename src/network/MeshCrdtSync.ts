@@ -197,7 +197,9 @@ export class MeshCrdtSync {
     this.assertOpen();
     const parsed = this.validateSnapshot(input);
     this.mergeSnapshot(parsed, "remote");
-    void this.persistCurrentState().catch(error => this.emitError(undefined, error));
+    if (this.options.persistSnapshot) {
+      void this.persistCurrentState().catch(error => this.emitError(undefined, error));
+    }
     this.events.emit("synced", {
       peerId: "snapshot",
       counters: Object.keys(parsed.counters).length,
@@ -301,7 +303,7 @@ export class MeshCrdtSync {
     try {
       const state = this.buildSnapshot();
       this.assertStateSize(state);
-      await this.persistSnapshot(state);
+      if (this.options.persistSnapshot) await this.persistSnapshot(state);
       if (this.room.playerIds.length === 0) return;
       const frame: MeshCrdtFrame = {
         version: 1,
@@ -332,7 +334,7 @@ export class MeshCrdtSync {
     if (this.closed || !this.isPeerAuthorized(peerId)) return;
     const state = this.buildSnapshot();
     this.assertStateSize(state);
-    await this.persistSnapshot(state);
+    if (this.options.persistSnapshot) await this.persistSnapshot(state);
     const frame: MeshCrdtFrame = {
       version: 1,
       id: createId(),
@@ -379,7 +381,7 @@ export class MeshCrdtSync {
       if (this.seen.has(key)) return;
       const snapshot = this.validateSnapshot(frame.state);
       this.mergeSnapshot(snapshot, "remote");
-      await this.persistSnapshot(this.buildSnapshot());
+      if (this.options.persistSnapshot) await this.persistSnapshot(this.buildSnapshot());
       this.remember(frame.originId, frame.id);
       this.forward(frame, senderId);
       this.events.emit("synced", {
