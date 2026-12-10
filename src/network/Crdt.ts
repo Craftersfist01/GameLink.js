@@ -404,10 +404,13 @@ export class ORSet<T = unknown> {
   private parseTag(tag: string): { actor: string; sequence: number } {
     const match = tag.match(/^(.*)#([1-9][0-9]*)$/);
     if (!match) throw new TypeError("Invalid ORSet add tag.");
-    validActor(match[1]);
-    const sequence = Number(match[2]);
+    const actor = match[1];
+    const rawSequence = match[2];
+    if (actor === undefined || rawSequence === undefined) throw new TypeError("Invalid ORSet add tag.");
+    validActor(actor);
+    const sequence = Number(rawSequence);
     if (!Number.isSafeInteger(sequence)) throw new TypeError("Invalid ORSet add tag sequence.");
-    return { actor: match[1], sequence };
+    return { actor, sequence };
   }
 
   private isRemoved(tag: string): boolean {
