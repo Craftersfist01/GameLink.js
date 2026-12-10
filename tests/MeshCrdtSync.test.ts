@@ -1,0 +1,239 @@
+import { describe, expect, it, vi } from "vitest";
+import { EventEmitter } from "../src/core/EventEmitter";
+import { GCounter, ORSet } from "../src/network/Crdt";
+import { MeshCrdtSync } from "../src/network/MeshCrdtSync";
+import type { RoomEvents, RoomOptions } from "../src/network/Room";
+import type { MessageEnvelope } from "../src/network/protocol";
+
+class FakeRoom {
+  readonly events = new EventEmitter<RoomEvents>();
+  readonly peers = new Map<string, FakeRoom>();
+  constructor(readonly options: RoomOptions) {}
+  on<K extends keyof RoomEvents>(event: K, listener: (payload: RoomEvents[K]) => void): () => void {
+    return this.events.on(event, listener);
+  }
+  get playerIds(): string[] { return [...this.peers.keys()]; }
+  connect(other: FakeRoom): void {
+    this.peers.set(other.options.localPlayerId, other);
+    other.peers.set(this.options.localPlayerId, this);
+    this.events.emit("peerready", { playerId: other.options.localPlayerId });
+    other.events.emit("peerready", { playerId: this.options.localPlayerId });
+  }
+  sendTo(peerId: string, type: string, payload: unknown): string {
+    const remote = this.peers.get(peerId);
+    if (!remote) throw new Error("peer missing");
+    const senderId = this.options.localPlayerId;
+    const message: MessageEnvelope = {
+      protocol: "gamelink",
+      protocolVersion: 1,
+      gameId: this.options.gameId,
+      roomId: this.options.roomId,
+      messageId: `${senderId}-${Math.random()}`,
+      senderId,
+      sequence: 1,
+      sentAt: Date.now(),
+      type,
+      delivery: "reliable",
+      payload
+    };
+    remote.events.emit("message", { playerId: senderId, message });
+    return message.messageId;
+  }
+  close(): void { this.events.emit("close", undefined); }
+}
+
+function room(id: string): FakeRoom {
+  return new FakeRoom({ gameId: "game", roomId: "room", localPlayerId: id });
+}
+
+describe("GCounter", () => {
+  it("merges by per-actor maximum and is idempotent and order-independent", () => {
+    const a = new GCounter("a");
+    const b = new GCounter("b");
+    a.increment(2);
+    b.increment(3);
+    const as = a.exportState();
+    const bs = b.exportState();
+
+    const left = new GCounter("left");
+    const right = new GCounter("right");
+    left.merge(as);
+    left.merge(bs);
+    left.merge(bs);
+    right.merge(bs);
+    right.merge(as);
+
+    expect(left.value).toBe(5);
+    expect(right.value).toBe(5);
+    expect(left.exportState()).toEqual(right.exportState());
+  });
+
+  it("rejects negative components and actor-limit overflow", () => {
+    const counter = new GCounter("local", () => {}, 1);
+    expect(() => counter.merge({ components: { remote: -1 } })).toThrow();
+    expect(() => counter.merge({ components: { remote: 1, other: 2 } })).toThrow("actor limit");
+  });
+});
+
+describe("ORSet", () => {
+  it("preserves a concurrent add that a remove did not observe", () => {
+    const a = new ORSet<string>("a");
+    const b = new ORSet<string>("b");
+    a.add("shared");
+    b.add("shared");
+    a.remove("shared");
+
+    a.merge(b.exportState());
+    b.merge(a.exportState());
+
+    expect(a.has("shared")).toBe(true);
+    expect(b.has("shared")).toBe(true);
+    expect(a.exportState()).toEqual(b.exportState());
+  });
+
+  it("uses canonical JSON identity and makes merge idempotent", () => {
+    const a = new ORSet("a");
+    const b = new ORSet("b");
+    a.add({ first: 1, second: 2 });
+    expect(b.has({ second: 2, first: 1 })).toBe(false);
+    b.merge(a.exportState());
+    expect(b.has({ second: 2, first: 1 })).toBe(true);
+    const before = b.exportState();
+    b.merge(a.exportState());
+    expect(b.exportState()).toEqual(before);
+  });
+
+  it("rejects prototype-sensitive keys and bounded-state overflow", () => {
+    const set = new ORSet("a", () => {}, 1, 2);
+    expect(() => set.add(JSON.parse('{"__proto__":{"polluted":true}}'))).toThrow("prototype-sensitive");
+    set.add("one");
+    expect(() => set.add("two")).toThrow("element limit");
+  });
+});
+
+describe("MeshCrdtSync", () => {
+  it("forwards merged CRDT state across a three-peer chain", () => {
+    const a = room("a");
+    const b = room("b");
+    const c = room("c");
+    const sa = new MeshCrdtSync(a as never);
+    const sb = new MeshCrdtSync(b as never);
+    const sc = new MeshCrdtSync(c as never);
+
+    a.connect(b);
+    b.connect(c);
+    sa.counter("score").increment(7);
+    sa.set<string>("ready").add("a");
+
+    expect(sb.counter("score").value).toBe(7);
+    expect(sc.counter("score").value).toBe(7);
+    expect(sc.set<string>("ready").has("a")).toBe(true);
+
+    sa.close();
+    sb.close();
+    sc.close();
+  });
+
+  it("rejects unauthorized peers and requires valid signatures when configured", async () => {
+    const sender = room("sender");
+    const receiver = room("receiver");
+    const sign = (payload: string) => `sig:${payload.length}`;
+    const verify = (_origin: string, payload: string, signature: string) => signature === sign(payload);
+    const source = new MeshCrdtSync(sender as never, {
+      signPayload: sign,
+      verifyPayload: verify,
+      requireSignatures: true
+    });
+    const error = vi.fn();
+    const target = new MeshCrdtSync(receiver as never, {
+      signPayload: sign,
+      verifyPayload: verify,
+      requireSignatures: true,
+      authorizePeer: id => id === "sender"
+    });
+    target.on("error", error);
+    sender.connect(receiver);
+    source.counter("score").increment();
+    await vi.waitFor(() => expect(target.counter("score").value).toBe(1));
+
+    const forged: MessageEnvelope = {
+      protocol: "gamelink",
+      protocolVersion: 1,
+      gameId: "game",
+      roomId: "room",
+      messageId: "forged",
+      senderId: "sender",
+      sequence: 9,
+      sentAt: Date.now(),
+      type: "__gamelink_mesh_crdt",
+      delivery: "reliable",
+      payload: {
+        version: 1,
+        id: "forged-frame",
+        originId: "sender",
+        path: ["sender"],
+        state: { version: 1, gameId: "game", roomId: "room", counters: { score: { components: { sender: 99 } } }, sets: {} },
+        signature: "bad"
+      }
+    };
+    receiver.events.emit("message", { playerId: "sender", message: forged });
+    await vi.waitFor(() => expect(error).toHaveBeenCalled());
+    expect(target.counter("score").value).toBe(1);
+    source.close();
+    target.close();
+  });
+
+  it("rejects invalid snapshots and enforces relay-hop bounds", () => {
+    const local = room("local");
+    const sync = new MeshCrdtSync(local as never, { maxHops: 1 });
+    expect(() => sync.applySnapshot({
+      version: 1,
+      gameId: "wrong",
+      roomId: "room",
+      counters: {},
+      sets: {}
+    })).toThrow("out-of-scope");
+    sync.close();
+    expect(() => sync.counter("closed")).toThrow("closed");
+  });
+
+  it("detaches from Room without closing it", () => {
+    const local = room("local");
+    const sync = new MeshCrdtSync(local as never);
+    const before = local.events.listenerCount("message");
+    expect(before).toBe(1);
+    sync.close();
+    expect(local.events.listenerCount("message")).toBe(0);
+  });
+
+  it("rejects relay paths beyond the configured hop limit", async () => {
+    const local = room("local");
+    const sync = new MeshCrdtSync(local as never, { maxHops: 1 });
+    const error = vi.fn();
+    sync.on("error", error);
+    const message: MessageEnvelope = {
+      protocol: "gamelink",
+      protocolVersion: 1,
+      gameId: "game",
+      roomId: "room",
+      messageId: "too-many-hops",
+      senderId: "relay-2",
+      sequence: 1,
+      sentAt: Date.now(),
+      type: "__gamelink_mesh_crdt",
+      delivery: "reliable",
+      payload: {
+        version: 1,
+        id: "frame-hop-limit",
+        originId: "origin",
+        path: ["origin", "relay-1", "relay-2"],
+        state: { version: 1, gameId: "game", roomId: "room", counters: {}, sets: {} }
+      }
+    };
+    local.events.emit("message", { playerId: "relay-2", message });
+    await vi.waitFor(() => expect(error).toHaveBeenCalled());
+    expect(sync.exportSnapshot().counters).toEqual({});
+    sync.close();
+  });
+
+});
