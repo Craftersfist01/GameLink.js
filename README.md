@@ -27,6 +27,34 @@ GameLink.js provides a consistent foundation for local persistence and browser-g
 - Game and room scope validation.
 - Bounded duplicate filtering and backpressure checks.
 
+### Multi-peer CRDT synchronization
+
+- Mesh gossip forwards state across already-connected Room peers with bounded hop paths and duplicate suppression.
+- G-Counter: a grow-only distributed counter merged by per-actor maximum.
+- OR-Set: an observed-remove set; concurrent unseen additions survive removes.
+- Optional origin signatures, peer allowlists, origin authorization and bounded state/relay limits.
+
+```ts
+import { MeshCrdtSync, Room } from "./src";
+
+const room = new Room({ gameId: "my-game", roomId: "match-1", localPlayerId: "player-a" });
+// Attach already-negotiated PeerConnections to this Room.
+const mesh = new MeshCrdtSync(room, {
+  authorizePeer: id => trustedPlayerIds.has(id),
+  authorizeOrigin: (origin, relay) => trustedPlayerIds.has(origin) && trustedPlayerIds.has(relay),
+  requireSignatures: true,
+  signPayload: async payload => signWithPrivateKey(payload),
+  verifyPayload: async (origin, payload, signature) => verifyWithTrustedKey(origin, payload, signature)
+});
+mesh.counter("score").increment(1);
+mesh.set<string>("readyPlayers").add("player-a");
+await mesh.syncNow();
+mesh.close();
+```
+
+G-Counter and OR-Set are state-based CRDTs: their merge operations are associative, commutative and idempotent. OR-Set removals retain tombstones; configure limits for the expected session size. Mesh forwarding relays through the Room graph, but it does not discover peers or establish WebRTC connections.
+
+Security is application-configured. `requireSignatures` should be enabled with cryptographic `signPayload` and `verifyPayload` implementations and trusted public-key distribution. Signatures authenticate the original frame; they do not encrypt it or make an untrusted game host authoritative. Without signature verification and peer authorization, connected peers must be treated as untrusted.
 ### Rooms
 - Host-side `Room` container for already-negotiated peers.
 - Attach and remove peers, send direct messages and broadcast messages.
