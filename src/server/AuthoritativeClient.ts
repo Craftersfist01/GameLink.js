@@ -1,4 +1,4 @@
-import type { AuthoritativeRoomSnapshot, AuthoritativeOperationIdentity } from "./AuthoritativeRoom";
+import type { AuthoritativeRoomSnapshot } from "./AuthoritativeRoom";
 
 export interface AuthoritativeClientOptions {
   baseUrl: string;
@@ -92,7 +92,7 @@ export class AuthoritativeClient<TState = unknown, TAction = unknown> {
 
   private readSnapshot(value: unknown): AuthoritativeRoomSnapshot<TState> {
     if (!isRecord(value) || typeof value.roomId !== "string"
-      || !Number.isSafeInteger(value.version) || typeof value.updatedAt !== "number"
+      || !Number.isSafeInteger(value.version) || !Number.isSafeInteger(value.updatedAt)
       || !Array.isArray(value.recentOperations) || !("state" in value)) {
       throw new TypeError("Authoritative API returned an invalid room snapshot.");
     }
