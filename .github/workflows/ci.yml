@@ -28,6 +28,8 @@ jobs:
         run: npm run typecheck:demo
       - name: Unit tests
         run: npm test
+      - name: Backend integration tests
+        run: npm run test:backend
       - name: Build library
         run: npm run build
       - name: Build QR pairing demo
