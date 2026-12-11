@@ -196,10 +196,19 @@ export function createBackendServer({ env = process.env, logger = console } = {}
         || !Object.prototype.hasOwnProperty.call(definition, "initialState")) {
         throw new Error("Game rules module returned an invalid room definition.");
       }
-      const room = await AuthoritativeRoom.open(internalRoomId, definition.initialState, {
+      const roomStoreAdapter = {
+        async load() {
+          const snapshot = await transactionStore.load(internalRoomId);
+          return snapshot ? { ...snapshot, roomId } : undefined;
+        },
+        save(snapshot) {
+          return transactionStore.save({ ...snapshot, roomId: internalRoomId });
+        }
+      };
+      const room = await AuthoritativeRoom.open(roomId, definition.initialState, {
         authorize: definition.authorize,
         reduce: definition.reduce,
-        store: transactionStore
+        store: roomStoreAdapter
       });
       try {
         const result = await operation(room);
@@ -271,7 +280,7 @@ export function createBackendServer({ env = process.env, logger = console } = {}
     try {
       if (match[3] === "snapshot" && request.method === "GET") {
         const snapshot = await withAuthoritativeRoom(gameId, roomId, room => room.getSnapshot());
-        sendJson(response, 200, { ...snapshot, roomId }, origin);
+        sendJson(response, 200, snapshot, origin);
         return;
       }
       if (match[3] === "operations" && request.method === "POST") {
@@ -283,7 +292,7 @@ export function createBackendServer({ env = process.env, logger = console } = {}
         const result = await withAuthoritativeRoom(gameId, roomId, room =>
           room.apply(identity.playerId, body.operationId, body.action, body.expectedVersion));
         sendJson(response, 200, {
-          accepted: result.accepted, duplicate: result.duplicate, snapshot: { ...result.snapshot, roomId }
+          accepted: result.accepted, duplicate: result.duplicate, snapshot: result.snapshot
         }, origin);
         return;
       }
