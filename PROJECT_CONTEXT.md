@@ -54,11 +54,11 @@ Repository: https://github.com/Craftersfist01/GameLink.js
 - Production TLS/WSS ingress, deployment validation and operational monitoring. The Node.js host includes a Redis-backed multi-instance room directory, presence and signaling relay, plus distributed IP rate limiting.
 - Room discovery/invitations/lobby and player presence; current Room only coordinates already-negotiated peer connections.
 - Network-authoritative replication and persistence for team, turn, timer and score state; current helpers are local utilities, while ChatService uses Room reliable broadcast.
-- Replica membership/stability tracking for automatic tombstone compaction and authoritative server synchronization.
+- Automatic CRDT replica membership/stability tracking for safe tombstone compaction; authoritative room snapshots and operations now use the PostgreSQL HTTP API.
 - IndexedDB browser integration tests and broader upgrade/migration fixtures.
-- Production coturn deployment/monitoring and secure TURN secret operations; coturn REST credential generation is implemented.
+- Production coturn deployment/monitoring and secure TURN secret operations; coturn REST credential generation and an example server configuration are implemented.
 - Production TLS/WSS ingress, real deployment validation and monitoring.
-- Automatic CRDT replica stability tracking and client-side streaming/subscription protocol; the authenticated HTTP snapshot/operation API is implemented.
+- Automatic CRDT replica stability tracking and client-side streaming/subscription protocol; authenticated HTTP snapshots and operations plus a typed HTTP client are implemented.
 - Cryptographic peer authentication and trusted identity binding.
 - Real-device testing across iPadOS Safari, desktop browsers and restrictive NATs.
 - npm package publication and production-stable 1.0 release.
