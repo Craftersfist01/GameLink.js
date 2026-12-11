@@ -1,0 +1,50 @@
+{
+  "id": null,
+  "uid": "gamelink-overview",
+  "title": "GameLink Backend Overview",
+  "tags": ["gamelink"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "15s",
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Backend up",
+      "gridPos": { "h": 5, "w": 6, "x": 0, "y": 0 },
+      "targets": [{ "expr": "gamelink_backend_up", "refId": "A" }]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "WebSocket connections",
+      "gridPos": { "h": 8, "w": 12, "x": 6, "y": 0 },
+      "targets": [{ "expr": "gamelink_backend_websocket_connections", "refId": "A" }]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Signaling rooms and clients",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 5 },
+      "targets": [
+        { "expr": "gamelink_backend_signaling_rooms", "legendFormat": "rooms", "refId": "A" },
+        { "expr": "gamelink_backend_signaling_clients", "legendFormat": "clients", "refId": "B" }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Snapshot subscribers",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 5 },
+      "targets": [{ "expr": "gamelink_backend_snapshot_subscribers", "refId": "A" }]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "HTTP requests per second",
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 13 },
+      "targets": [{ "expr": "sum by (route, status) (rate(gamelink_http_requests_total[5m]))", "legendFormat": "{{route}} {{status}}", "refId": "A" }]
+    }
+  ]
+}
