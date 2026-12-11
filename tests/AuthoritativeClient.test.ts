@@ -45,7 +45,7 @@ describe("AuthoritativeClient", () => {
     const encoder = new TextEncoder();
     const stream = new ReadableStream<Uint8Array>({
       start(controller) {
-        controller.enqueue(encoder.encode("retry: 2000\\n\\nid: 3\\nevent: snapshot\\ndata: " + JSON.stringify(snapshot) + "\\n\\n"));
+        controller.enqueue(encoder.encode("retry: 2000\n\nid: 3\nevent: snapshot\ndata: " + JSON.stringify(snapshot) + "\n\n"));
         controller.close();
       }
     });
