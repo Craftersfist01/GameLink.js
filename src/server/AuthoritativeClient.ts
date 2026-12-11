@@ -68,6 +68,83 @@ export class AuthoritativeClient<TState = unknown, TAction = unknown> {
     };
   }
 
+
+  /** Subscribe to authoritative snapshots; reconnects with bounded exponential backoff. */
+  subscribe(
+    onSnapshot: (snapshot: AuthoritativeRoomSnapshot<TState>) => void,
+    options: { signal?: AbortSignal; initialDelayMs?: number; maxDelayMs?: number } = {}
+  ): () => void {
+    if (typeof onSnapshot !== "function") throw new TypeError("onSnapshot must be a function.");
+    const controller = new AbortController();
+    const externalSignal = options.signal;
+    const abort = () => controller.abort(externalSignal?.reason);
+    if (externalSignal?.aborted) abort();
+    else externalSignal?.addEventListener("abort", abort, { once: true });
+    const initialDelay = options.initialDelayMs ?? 500;
+    const maxDelay = options.maxDelayMs ?? 10_000;
+    if (!Number.isSafeInteger(initialDelay) || initialDelay < 0
+      || !Number.isSafeInteger(maxDelay) || maxDelay < initialDelay) {
+      throw new RangeError("Invalid live subscription retry delays.");
+    }
+    let lastVersion = -1;
+    const wait = (ms: number) => new Promise<void>(resolve => {
+      const timer = setTimeout(resolve, ms);
+      controller.signal.addEventListener("abort", () => { clearTimeout(timer); resolve(); }, { once: true });
+    });
+    const run = async () => {
+      let attempt = 0;
+      while (!controller.signal.aborted) {
+        try {
+          const token = await this.options.getToken();
+          if (typeof token !== "string" || !token.trim()) throw new Error("getToken() must return a bearer token.");
+          const url = `${this.baseUrl}/api/games/${encodeURIComponent(this.options.gameId)}/rooms/${encodeURIComponent(this.options.roomId)}/events`;
+          const response = await this.fetcher(url, {
+            headers: { Authorization: `Bearer ${token}`, Accept: "text/event-stream" },
+            signal: controller.signal
+          });
+          if (!response.ok || !response.body) {
+            if (response.status >= 400 && response.status < 500) break;
+            throw new AuthoritativeClientError("Live subscription failed.", response.status);
+          }
+          attempt = 0;
+          const reader = response.body.getReader();
+          const decoder = new TextDecoder();
+          let buffer = "";
+          while (!controller.signal.aborted) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            let boundary = buffer.indexOf("\n\n");
+            while (boundary >= 0) {
+              const frame = buffer.slice(0, boundary);
+              buffer = buffer.slice(boundary + 2);
+              const data = frame.split(/\r?\n/).filter(line => line.startsWith("data:"))
+                .map(line => line.slice(5).trimStart()).join("\n");
+              if (data) {
+                const snapshot = this.readSnapshot(JSON.parse(data));
+                if (snapshot.roomId !== this.options.roomId) throw new TypeError("Live snapshot belongs to another room.");
+                if (snapshot.version > lastVersion) {
+                  lastVersion = snapshot.version;
+                  onSnapshot(snapshot);
+                }
+              }
+              boundary = buffer.indexOf("\n\n");
+            }
+          }
+          try { await reader.cancel(); } catch { /* stream already closed */ }
+        } catch {
+          if (controller.signal.aborted) break;
+        }
+        if (!controller.signal.aborted) await wait(Math.min(maxDelay, initialDelay * 2 ** Math.min(attempt++, 8)));
+      }
+    };
+    void run();
+    return () => {
+      externalSignal?.removeEventListener("abort", abort);
+      controller.abort();
+    };
+  }
+
   private async request(endpoint: "snapshot" | "operations", method: "GET" | "POST", body?: unknown): Promise<unknown> {
     const token = await this.options.getToken();
     if (typeof token !== "string" || token.trim().length === 0) throw new Error("getToken() must return a non-empty bearer token.");
