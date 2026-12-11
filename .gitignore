@@ -9,3 +9,6 @@ coverage/
 .vscode/
 .idea/
 examples/pairing-demo/dist/
+
+deploy/monitoring/metrics-token
+backups/

@@ -72,6 +72,35 @@ test("health endpoint reports server status", async t => {
   assert.equal((await response.json()).status, "ok");
 });
 
+test("metrics endpoint is disabled by default", async t => {
+  const { app, httpUrl } = await start();
+  t.after(() => app.close());
+  const response = await fetch(`${httpUrl}/metrics`);
+  assert.equal(response.status, 404);
+});
+
+test("metrics endpoint requires a long bearer token and emits Prometheus metrics", async t => {
+  const metricsToken = "metrics-secret-with-at-least-thirty-two-bytes";
+  const { app, httpUrl } = await start({ METRICS_ENABLED: "true", METRICS_TOKEN: metricsToken });
+  t.after(() => app.close());
+  const denied = await fetch(`${httpUrl}/metrics`);
+  assert.equal(denied.status, 401);
+  const response = await fetch(`${httpUrl}/metrics`, {
+    headers: { authorization: `Bearer ${metricsToken}` }
+  });
+  assert.equal(response.status, 200);
+  assert.ok(response.headers.get("content-type").startsWith("text/plain"));
+  const body = await response.text();
+  assert.match(body, /gamelink_backend_up 1/);
+  assert.ok(body.includes('gamelink_http_requests_total{method="GET",route="/metrics",status="401"} 1'));
+});
+
+test("metrics configuration requires a strong bearer token", () => {
+  assert.throws(() => createBackendServer({
+    env: { GAMELINK_TOKEN_SECRET: secret, ALLOWED_ORIGINS: origin, METRICS_ENABLED: "true" }
+  }), /METRICS_TOKEN/);
+});
+
 test("signaling join uses the authenticated subject, not a client playerId", async t => {
   const { app, url } = await start();
   t.after(() => app.close());

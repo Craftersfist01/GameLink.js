@@ -35,6 +35,9 @@ function readConfig(env) {
     throw new Error("TURN_SHARED_SECRET must contain at least 32 bytes when TURN_URLS is configured.");
   }
   if (turnUrls.length === 0 && turnSecret) throw new Error("TURN_URLS is required when TURN_SHARED_SECRET is set.");
+  if (env.METRICS_ENABLED === "true" && Buffer.byteLength(env.METRICS_TOKEN ?? "", "utf8") < 32) {
+    throw new Error("METRICS_TOKEN must contain at least 32 bytes when METRICS_ENABLED is true.");
+  }
   return {
     secret, allowedOrigins: new Set(allowedOrigins), host: env.HOST || "127.0.0.1", port,
     maxConnections: positiveInteger(env.MAX_CONNECTIONS, 1000, "MAX_CONNECTIONS"),
@@ -50,6 +53,8 @@ function readConfig(env) {
     redisUrl: env.REDIS_URL ?? "",
     databaseUrl: env.DATABASE_URL ?? "",
     databaseSsl: env.DATABASE_SSL === "true",
+    metricsEnabled: env.METRICS_ENABLED === "true",
+    metricsToken: env.METRICS_TOKEN ?? "",
     gameRulesModule: env.GAME_RULES_MODULE || "./examples/backend/game-rules.mjs"
   };
 }
@@ -146,6 +151,7 @@ export function createBackendServer({ env = process.env, logger = console } = {}
   const config = readConfig(env);
   const socketsPerIp = new Map();
   const sockets = new Set();
+  const httpRequestCounts = new Map();
   let cluster;
   let roomStore;
   let hub;
@@ -273,6 +279,59 @@ export function createBackendServer({ env = process.env, logger = console } = {}
       response.end();
       return;
     }
+    if (request.method === "GET" && request.url === "/metrics") {
+      if (!config.metricsEnabled) { sendJson(response, 404, { error: "Not found." }); return; }
+      const bearer = /^Bearer (.+)$/.exec(request.headers.authorization || "");
+      const expected = Buffer.from(config.metricsToken, "utf8");
+      const actual = Buffer.from(bearer?.[1] ?? "", "utf8");
+      if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) {
+        sendJson(response, 401, { error: "Metrics bearer token required." });
+        return;
+      }
+      const snapshotSubscriberCount = [...snapshotSubscribers.values()]
+        .reduce((total, subscribers) => total + subscribers.size, 0);
+      const lines = [
+        "# HELP gamelink_backend_up Backend process is running.",
+        "# TYPE gamelink_backend_up gauge",
+        "gamelink_backend_up 1",
+        "# HELP gamelink_backend_websocket_connections Active WebSocket connections.",
+        "# TYPE gamelink_backend_websocket_connections gauge",
+        "gamelink_backend_websocket_connections " + sockets.size,
+        "# HELP gamelink_backend_snapshot_subscribers Active SSE snapshot subscribers.",
+        "# TYPE gamelink_backend_snapshot_subscribers gauge",
+        "gamelink_backend_snapshot_subscribers " + snapshotSubscriberCount,
+        "# HELP gamelink_backend_signaling_rooms Active signaling rooms.",
+        "# TYPE gamelink_backend_signaling_rooms gauge",
+        "gamelink_backend_signaling_rooms " + (hub?.roomCount ?? 0),
+        "# HELP gamelink_backend_signaling_clients Active signaling clients.",
+        "# TYPE gamelink_backend_signaling_clients gauge",
+        "gamelink_backend_signaling_clients " + (hub?.clientCount ?? 0),
+        "# HELP gamelink_backend_database_connected PostgreSQL connection configured.",
+        "# TYPE gamelink_backend_database_connected gauge",
+        "gamelink_backend_database_connected " + (roomStore ? 1 : 0),
+        "# HELP gamelink_backend_redis_connected Redis connection configured.",
+        "# TYPE gamelink_backend_redis_connected gauge",
+        "gamelink_backend_redis_connected " + (cluster ? 1 : 0),
+        "# HELP gamelink_process_uptime_seconds Process uptime in seconds.",
+        "# TYPE gamelink_process_uptime_seconds gauge",
+        "gamelink_process_uptime_seconds " + process.uptime(),
+        "# HELP gamelink_process_resident_memory_bytes Resident memory in bytes.",
+        "# TYPE gamelink_process_resident_memory_bytes gauge",
+        "gamelink_process_resident_memory_bytes " + process.memoryUsage().rss,
+        "# HELP gamelink_http_requests_total Completed HTTP requests by method, route and status.",
+        "# TYPE gamelink_http_requests_total counter"
+      ];
+      for (const [key, count] of httpRequestCounts) {
+        const [method, route, status] = key.split("|");
+        lines.push('gamelink_http_requests_total{method="' + method + '",route="' + route + '",status="' + status + '"} ' + count);
+      }
+      response.writeHead(200, {
+        "content-type": "text/plain; version=0.0.4; charset=utf-8",
+        "cache-control": "no-store"
+      });
+      response.end(lines.join("\n") + "\n");
+      return;
+    }
     if (request.method === "GET" && request.url === "/health") {
       sendJson(response, 200, {
         status: "ok",
@@ -384,6 +443,15 @@ export function createBackendServer({ env = process.env, logger = console } = {}
   }
 
   const server = createServer((request, response) => {
+    response.once("finish", () => {
+      const path = (request.url || "/").split("?")[0];
+      const route = path === "/health" ? "/health"
+        : path === "/metrics" ? "/metrics"
+        : path.startsWith("/api/games/") ? "/api/games/:gameId/rooms/:roomId/:action"
+        : path === "/signaling" ? "/signaling" : "other";
+      const key = (request.method || "GET") + "|" + route + "|" + response.statusCode;
+      httpRequestCounts.set(key, (httpRequestCounts.get(key) ?? 0) + 1);
+    });
     void handleHttp(request, response).catch(error => {
       logger.error?.("[GameLink HTTP]", error);
       if (!response.headersSent) sendJson(response, 500, { error: "Internal server error." });
