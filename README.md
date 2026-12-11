@@ -178,6 +178,23 @@ npm run start:backend
 
 The default listener is `127.0.0.1:8787`. Check `GET /health`; WebSocket signaling uses `/signaling`. The authoritative API requires a PostgreSQL `DATABASE_URL`. Redis and TURN are optional for a single-instance setup.
 
+For browser clients, the SDK exports `AuthoritativeClient`:
+
+```ts
+import { AuthoritativeClient } from "@gamelink-js/core";
+
+const authority = new AuthoritativeClient({
+  baseUrl: "https://api.example.com",
+  gameId: "space-arena",
+  roomId: "match-42",
+  getToken: () => authSession.getGameLinkToken()
+});
+const snapshot = await authority.getSnapshot();
+await authority.apply(crypto.randomUUID(), { type: "add-score", amount: 10 }, snapshot.version);
+```
+
+The client only carries a short-lived bearer token. Game rules and authorization remain on the server.
+
 ### Browser demo
 - QR-based manual offer/answer exchange between two devices.
 - Camera scanning and QR generation in the example application.
@@ -202,6 +219,7 @@ Run the library checks:
 npm run typecheck
 npm test
 npm run build
+npm run test:backend
 ```
 
 Run and check the QR pairing demo:
