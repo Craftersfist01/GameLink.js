@@ -29,12 +29,12 @@ test("PostgreSQL replica stability store serializes leases and acknowledgements 
     assert.notEqual(a.sessionId, b.sessionId);
 
     await first.markSynchronized(gameId, roomId, "replica-a", a.sessionId, { "actor-a": 5 });
-    assert.deepEqual(await second.getStableVector(gameId, roomId), {});
+    assert.deepEqual(Object.fromEntries(Object.entries(await second.getStableVector(gameId, roomId))), {});
     await second.markSynchronized(gameId, roomId, "replica-b", b.sessionId, { "actor-a": 3 });
-    assert.deepEqual(await first.getStableVector(gameId, roomId), { "actor-a": 3 });
+    assert.deepEqual(Object.fromEntries(Object.entries(await first.getStableVector(gameId, roomId))), { "actor-a": 3 });
 
     await second.acknowledge(gameId, roomId, "replica-b", b.sessionId, { "actor-a": 6 });
-    assert.deepEqual(await first.getStableVector(gameId, roomId), { "actor-a": 5 });
+    assert.deepEqual(Object.fromEntries(Object.entries(await first.getStableVector(gameId, roomId))), { "actor-a": 5 });
 
     now = 1_101;
     assert.deepEqual((await first.expire(gameId, roomId)).sort(), ["replica-a", "replica-b"]);
