@@ -89,7 +89,7 @@ test("metrics endpoint requires a long bearer token and emits Prometheus metrics
     headers: { authorization: `Bearer ${metricsToken}` }
   });
   assert.equal(response.status, 200);
-  assert.match(response.headers.get("content-type"), /text\\/plain/);
+  assert.ok(response.headers.get("content-type").startsWith("text/plain"));
   const body = await response.text();
   assert.match(body, /gamelink_backend_up 1/);
   assert.ok(body.includes('gamelink_http_requests_total{method="GET",route="/metrics",status="401"} 1'));
