@@ -21,6 +21,8 @@ export interface ReplicaStabilityOptions {
   leaseMs?: number;
   /** Maximum active replicas in this room. Defaults to 128. */
   maxReplicas?: number;
+  /** Maximum distinct CRDT actors in each acknowledgement vector. Defaults to 256. */
+  maxActors?: number;
   /** Injectable clock for deterministic tests. */
   now?: () => number;
 }
@@ -31,7 +33,7 @@ function validIdentifier(value: unknown, name: string): asserts value is string 
   }
 }
 
-function readVector(value: unknown): ReplicaAckVector {
+function readVector(value: unknown, maxActors: number): ReplicaAckVector {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     throw new TypeError("Acknowledgement vector must be a plain object.");
   }
@@ -39,8 +41,10 @@ function readVector(value: unknown): ReplicaAckVector {
   if (prototype !== Object.prototype && prototype !== null) {
     throw new TypeError("Acknowledgement vector must be a plain object.");
   }
+  const entries = Object.entries(value);
+  if (entries.length > maxActors) throw new RangeError("Acknowledgement vector exceeds the configured actor limit.");
   const result: ReplicaAckVector = Object.create(null) as ReplicaAckVector;
-  for (const [actor, sequence] of Object.entries(value)) {
+  for (const [actor, sequence] of entries) {
     validIdentifier(actor, "Actor ID");
     if (!Number.isSafeInteger(sequence) || (sequence as number) < 0) {
       throw new TypeError("Acknowledgement vector values must be non-negative safe integers.");
@@ -61,6 +65,7 @@ export class ReplicaStabilityTracker {
   private readonly members = new Map<string, ReplicaStabilityMember>();
   private readonly leaseMs: number;
   private readonly maxReplicas: number;
+  private readonly maxActors: number;
   private readonly now: () => number;
   private epoch: number;
 
@@ -73,6 +78,7 @@ export class ReplicaStabilityTracker {
     validIdentifier(roomId, "roomId");
     this.leaseMs = options.leaseMs ?? 45_000;
     this.maxReplicas = options.maxReplicas ?? 128;
+    this.maxActors = options.maxActors ?? 256;
     this.now = options.now ?? Date.now;
     this.epoch = 0;
     if (!Number.isSafeInteger(this.leaseMs) || this.leaseMs <= 0) {
@@ -80,6 +86,9 @@ export class ReplicaStabilityTracker {
     }
     if (!Number.isSafeInteger(this.maxReplicas) || this.maxReplicas <= 0) {
       throw new RangeError("maxReplicas must be a positive safe integer.");
+    }
+    if (!Number.isSafeInteger(this.maxActors) || this.maxActors <= 0) {
+      throw new RangeError("maxActors must be a positive safe integer.");
     }
   }
 
@@ -120,7 +129,7 @@ export class ReplicaStabilityTracker {
   /** Call only after this replica has loaded and merged the current full snapshot. */
   markSynchronized(replicaId: string, sessionId: string, acknowledged: ReplicaAckVector): void {
     const member = this.requireMember(replicaId, sessionId);
-    member.acknowledged = readVector(acknowledged);
+    member.acknowledged = readVector(acknowledged, this.maxActors);
     member.synchronized = true;
     member.expiresAt = this.now() + this.leaseMs;
   }
@@ -129,7 +138,7 @@ export class ReplicaStabilityTracker {
   acknowledge(replicaId: string, sessionId: string, acknowledged: ReplicaAckVector): void {
     const member = this.requireMember(replicaId, sessionId);
     if (!member.synchronized) throw new Error("Replica must complete full snapshot synchronization first.");
-    const incoming = readVector(acknowledged);
+    const incoming = readVector(acknowledged, this.maxActors);
     for (const [actor, sequence] of Object.entries(incoming)) {
       member.acknowledged[actor] = Math.max(member.acknowledged[actor] ?? 0, sequence);
     }
@@ -194,6 +203,7 @@ export class ReplicaStabilityTracker {
       || value.members.length > this.maxReplicas) {
       throw new TypeError("Invalid or out-of-scope replica stability snapshot.");
     }
+    if (this.members.size > 0 || this.epoch > 0) throw new Error("Restore is only allowed on a new tracker instance.");
     const restored = new Map<string, ReplicaStabilityMember>();
     const sessions = new Set<string>();
     for (const raw of value.members) {
@@ -212,7 +222,7 @@ export class ReplicaStabilityTracker {
         sessionId: member.sessionId,
         expiresAt: member.expiresAt,
         synchronized: member.synchronized,
-        acknowledged: readVector(member.acknowledged)
+        acknowledged: readVector(member.acknowledged, this.maxActors)
       });
     }
     this.members.clear();
