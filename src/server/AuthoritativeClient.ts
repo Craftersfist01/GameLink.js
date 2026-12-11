@@ -92,7 +92,8 @@ export class AuthoritativeClient<TState = unknown, TAction = unknown> {
 
   private readSnapshot(value: unknown): AuthoritativeRoomSnapshot<TState> {
     if (!isRecord(value) || typeof value.roomId !== "string"
-      || !Number.isSafeInteger(value.version) || !Number.isSafeInteger(value.updatedAt)
+      || !Number.isSafeInteger(value.version) || (value.version as number) < 0
+      || !Number.isSafeInteger(value.updatedAt) || (value.updatedAt as number) < 0
       || !Array.isArray(value.recentOperations) || !("state" in value)) {
       throw new TypeError("Authoritative API returned an invalid room snapshot.");
     }
