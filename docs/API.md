@@ -427,3 +427,63 @@ The example has manual copy/paste fallbacks for oversized QR payloads. Browser c
 The peer transport requires browser WebRTC support and a secure context in production. STUN/TURN settings depend on the deployment network. Manual QR signaling can become impractical when SDP and ICE candidates are large. A signaling service is the next step for robust pairing.
 
 A P2P peer is not a trusted authority. Do not use client-reported values as authoritative competitive scores, purchases or leaderboard results.
+
+## Hybrid backend
+
+GameLink exposes backend primitives without forcing a hosting provider or WebSocket library. They are intended to run in a trusted server process, not in the browser bundle.
+
+### Authenticated signaling hub
+
+```ts
+import { SignalingHub } from "./src";
+import type { SignalingSocket } from "./src";
+
+const hub = new SignalingHub({
+  authenticate: async token => {
+    const session = await verifySessionToken(token);
+    return { playerId: session.playerId };
+  },
+  getIceServers: async context => issueShortLivedTurnCredentials(context),
+  maxPlayersPerRoom: 8,
+  maxRooms: 1000,
+  maxMessageBytes: 64 * 1024
+});
+
+const detach = hub.attach(socketAdapter);
+detach();
+hub.close();
+```
+
+The `SignalingSocket` adapter implements `send(string)`, `close(code?, reason?)`, `onMessage(listener)` and `onClose(listener)`. `attach()` returns an idempotent detach callback.
+
+Clients send version-1 JSON frames using protocol `gamelink-signaling`: `join` (gameId, roomId, token), `offer`/`answer` (targetPlayerId, sdp), `ice` (targetPlayerId, candidate) and `leave`. The server derives playerId from `authenticate`; a client-supplied player ID is ignored. The hub validates room scope, rejects duplicate identities, serializes room admission to enforce capacity, bounds frame sizes and relays signaling only to members of the same room. It returns `joined`, `peer-joined`, `peer-left`, relayed signaling frames or `error` frames.
+
+`getIceServers(context)` is an optional server-side hook. Return STUN/TURN entries for the authenticated player. For coturn REST authentication, generate time-limited usernames and HMAC credentials on the server. Never place the TURN shared secret or permanent TURN credentials in the browser. The hub does not generate credentials or deploy coturn for you.
+
+The hub is transport-neutral, not a complete HTTP/WebSocket server. The deployment must still provide HTTPS/WSS, origin checks, authentication token expiry/revocation, connection and message rate limits, abuse monitoring, health checks and shutdown handling. If you run multiple signaling instances, add shared room membership/routing or sticky routing; the in-memory hub only knows connections attached to that process. The hub relays signaling only; WebRTC DataChannels carry game traffic directly or through TURN.
+
+### Authoritative room state
+
+```ts
+import { AuthoritativeRoom } from "./src";
+
+const match = await AuthoritativeRoom.open(
+  "match-42",
+  { score: 0 },
+  {
+    authorize: (playerId, action, state) => canScore(playerId, action, state),
+    reduce: (state, action) => ({ score: state.score + action.points }),
+    store: durableRoomStore
+  }
+);
+
+const result = await match.apply(playerIdFromVerifiedSession, operationId, { points: 10 }, expectedVersion);
+console.log(result.snapshot.version, result.snapshot.state);
+```
+
+`AuthoritativeRoom.open()` restores an optional persisted snapshot before accepting operations. `apply(playerId, operationId, action, expectedVersion?)` serializes concurrent actions, checks the expected version, calls the required authorization function, runs the application reducer, increments the version and emits `operation`/`change`. Repeated player/operation IDs are idempotent while retained. The bounded recent-operation ledger is included in persisted snapshots so deduplication survives a restart within that retention window.
+
+The optional `AuthoritativeRoomStore` provides `load(roomId)` and `save(snapshot)`. `save` must persist the complete snapshot atomically before resolving. A failed save does not publish the new in-memory state. Use a transactional database implementation in production; do not use an in-memory store for durable matches. State and action payloads must be JSON serializable. `authorize` and `reduce` are application code: check game rules, turn ownership, inventory, rate limits and allowed score changes there. The SDK cannot infer or enforce your game's rules.
+
+Clients should submit operations to a server API authenticated by the application, then consume accepted versioned snapshots/events. Do not let a client choose its own trusted playerId. The current primitives do not yet provide a complete HTTP API, client-side signaling connector, operation-log delta endpoint, cross-instance room store, host migration or anti-cheat guarantee.
+
