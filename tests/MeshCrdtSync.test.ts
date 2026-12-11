@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { EventEmitter } from "../src/core/EventEmitter";
 import { GCounter, ORSet } from "../src/network/Crdt";
 import { MeshCrdtSync } from "../src/network/MeshCrdtSync";
+import { ReplicaStabilityTracker } from "../src/network/ReplicaStabilityTracker";
 import type { RoomEvents, RoomOptions } from "../src/network/Room";
 import type { MessageEnvelope } from "../src/network/protocol";
 
@@ -170,6 +171,29 @@ describe("MeshCrdtSync", () => {
     const snapshot = sync.exportSnapshot();
     expect(snapshot.counters.score.components["device-installation-1"]).toBe(2);
     expect(snapshot.sets.ready.entries[0].tags).toEqual(["device-installation-1#1"]);
+    sync.close();
+  });
+
+  it("compacts OR-Set tombstones only after every live replica acknowledges them", () => {
+    const local = room("replica-a");
+    const sync = new MeshCrdtSync(local as never, { replicaId: "actor-a" });
+    const set = sync.set<string>("items");
+    set.add("old-item");
+    set.remove("old-item");
+
+    const tracker = new ReplicaStabilityTracker("game", "room", { leaseMs: 10_000, now: () => 1_000 });
+    tracker.register("replica-a", "session-token-replica-a");
+    tracker.register("replica-b", "session-token-replica-b");
+    tracker.markSynchronized("replica-a", "session-token-replica-a", { "actor-a": 1 });
+    expect(sync.compactStableSets(tracker)).toBe(0);
+    tracker.markSynchronized("replica-b", "session-token-replica-b", { "actor-a": 0 });
+    expect(sync.compactStableSets(tracker)).toBe(0);
+    tracker.acknowledge("replica-b", "session-token-replica-b", { "actor-a": 1 });
+    expect(sync.compactStableSets(tracker)).toBe(1);
+    expect(set.exportState().removedRanges).toEqual({ "actor-a": [{ start: 1, end: 1 }] });
+
+    const otherRoom = new ReplicaStabilityTracker("game", "other-room");
+    expect(() => sync.compactStableSets(otherRoom)).toThrow("different game or room");
     sync.close();
   });
 
