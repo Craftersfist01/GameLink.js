@@ -65,7 +65,7 @@ export class AuthoritativeClient<TState = unknown, TAction = unknown> {
     const response = await this.fetcher(url, {
       method: "GET",
       headers: { Authorization: "Bearer " + token, Accept: "text/event-stream" },
-      signal: options.signal
+      ...(options.signal ? { signal: options.signal } : {})
     });
     if (!response.ok || !response.body) {
       let message = "Authoritative snapshot subscription failed.";
