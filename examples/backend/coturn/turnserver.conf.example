@@ -1,0 +1,20 @@
+# Example coturn configuration for GameLink's REST-style temporary credentials.
+# Replace all example hostnames and secret placeholders before deployment.
+listening-port=3478
+tls-listening-port=5349
+fingerprint
+use-auth-secret
+static-auth-secret=REPLACE_WITH_THE_SAME_TURN_SHARED_SECRET_AS_THE_BACKEND
+realm=turn.example.com
+server-name=turn.example.com
+no-cli
+no-multicast-peers
+no-loopback-peers
+total-quota=200
+bps-capacity=0
+# Provide real certificate paths when enabling TLS:
+# cert=/etc/letsencrypt/live/turn.example.com/fullchain.pem
+# pkey=/etc/letsencrypt/live/turn.example.com/privkey.pem
+# Configure firewall/NAT and relay port range for your deployment:
+min-port=49160
+max-port=49200

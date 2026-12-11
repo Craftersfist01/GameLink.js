@@ -1,27 +1,34 @@
-# GameLink Node.js backend example
+# GameLink Node.js backend
 
-This example hosts the SDK's transport-neutral `SignalingHub` with Node.js and the `ws` package.
+This is a runnable reference backend for the hybrid GameLink mode. It includes a WebSocket signaling host, optional coturn REST credentials, PostgreSQL-backed authoritative rooms and Redis-based multi-instance signaling.
 
-## Requirements
+## Requirements and startup
 
-- Node.js 18 or newer.
+- Node.js 20+ recommended.
+- PostgreSQL 14+ for authoritative HTTP operations.
+- Redis 7+ for cross-instance signaling and shared rate limits.
+- coturn with REST API shared-secret authentication for TURN relay.
 - Run `npm install` at the repository root.
-- Set `GAMELINK_TOKEN_SECRET` to at least 32 random bytes.
-- Set `ALLOWED_ORIGINS` to exact browser origins (scheme + host + optional port).
 
-## Start
+Copy `.env.example` to `.env`. At minimum configure:
 
-Copy `.env.example` to your deployment environment, configure the values, then run:
+- `GAMELINK_TOKEN_SECRET`: at least 32 random bytes.
+- `ALLOWED_ORIGINS`: exact browser origins, comma-separated.
+- `DATABASE_URL`: PostgreSQL connection string for authoritative snapshots and HTTP operations.
+
+For multiple signaling instances, also configure `REDIS_URL`. For TURN, configure `TURN_URLS` and `TURN_SHARED_SECRET` (the same secret as coturn's `static-auth-secret`).
+
+Run:
 
 ```sh
 npm run start:backend
 ```
 
-The default bind is `127.0.0.1:8787`. Health is exposed at `GET /health`; signaling upgrades use `/signaling`.
+The default listener is `127.0.0.1:8787`. Health is exposed at `GET /health`; signaling upgrades use `/signaling`.
 
-## Authentication token
+## Authentication
 
-The sample verifier accepts:
+The sample accepts a compact token:
 
 ```
 base64url(JSON.stringify({ sub: playerId, exp: unixSeconds, nbf?: unixSeconds }))
@@ -29,15 +36,47 @@ base64url(JSON.stringify({ sub: playerId, exp: unixSeconds, nbf?: unixSeconds })
   + base64url(HMAC-SHA256(encodedPayload, GAMELINK_TOKEN_SECRET))
 ```
 
-Your trusted application backend must issue this token only after authenticating the player. The browser must never receive the HMAC secret. The signaling join message still includes `gameId`, `roomId` and `token`; any client-provided `playerId` is ignored.
+Your trusted application backend must issue this token only after authenticating the player. The browser never receives the HMAC secret. The signaling join payload's client-supplied player ID is ignored.
 
-## Security and production notes
+## TURN / coturn
 
-- The WebSocket server rejects missing or unlisted Origin headers.
-- It enforces global and per-IP connection caps, maximum frame size, per-connection message rate limits and ping/pong liveness checks.
-- Use HTTPS/WSS in production. Bind behind a TLS-terminating reverse proxy; do not expose this plain HTTP listener publicly.
-- Configure proxy forwarding and trusted client IP handling deliberately before relying on per-IP limits. This sample uses the direct TCP peer address and does not trust `X-Forwarded-For`.
-- Use a distributed rate limiter and shared room routing before running multiple instances.
-- Add a TURN credential issuer and an atomic database implementation for `AuthoritativeRoomStore` before production use.
-- The health endpoint is intentionally unauthenticated and exposes only process-level room/client counts.
-- This is a runnable reference host, not a managed hosting service or a complete authoritative HTTP API.
+The server generates coturn REST credentials per verified player:
+
+- Username: `<expiry-unix-seconds>:<playerId>`
+- Password: Base64 HMAC-SHA1 of that username using `TURN_SHARED_SECRET`.
+- Lifetime: `TURN_TTL_SECONDS` (default 600 seconds).
+
+Use `coturn/turnserver.conf.example` as a starting point. Configure the same secret in coturn's `static-auth-secret` and the backend's `TURN_SHARED_SECRET`. Set the public TURN URLs in `TURN_URLS`. Never expose the shared secret to browsers or commit it. Open the configured UDP/TCP listener and relay port range in the firewall; use TLS and real certificates for `turns:` endpoints.
+
+## PostgreSQL authoritative API
+
+The backend automatically creates the `gamelink_authoritative_rooms` table when `DATABASE_URL` is configured. The equivalent DDL is in `schema.sql`.
+
+Endpoints require `Authorization: Bearer <GameLink token>`:
+
+- `GET /api/games/:gameId/rooms/:roomId/snapshot` — returns the current versioned snapshot.
+- `POST /api/games/:gameId/rooms/:roomId/operations` — accepts JSON `{ "operationId": "...", "expectedVersion": 0, "action": { ... } }`.
+
+The response includes the accepted/duplicate flag and the new snapshot. Reusing the same operation ID for the same authenticated player is idempotent within the retained operation window. Stale `expectedVersion` values return HTTP 409; rejected actions return HTTP 403.
+
+The store uses a PostgreSQL transaction-scoped advisory lock around each room's load/reduce/save operation. That serializes writes to a room across separate backend processes. The default `game-rules.mjs` is an example counter game only. Set `GAME_RULES_MODULE` to your own absolute or working-directory-relative module exporting `createRoomDefinition({ gameId, roomId })`, which returns `initialState`, `authorize(playerId, action, state)` and `reduce(state, action, context)`. Put all game-specific validation and permissions in those trusted server-side callbacks.
+
+## Redis multi-instance signaling
+
+Set `REDIS_URL` on every signaling instance to enable the Redis adapter.
+
+- Room membership and capacity are coordinated atomically in Redis.
+- Server heartbeats lease room memberships; stale server entries are pruned on subsequent joins.
+- Peer presence and offer/answer/ICE messages are distributed through Redis Pub/Sub.
+- IP-based message/API rate limits use shared Redis counters.
+
+Use a Redis deployment with authentication, network isolation, persistence/availability settings appropriate to your service, and TLS when crossing untrusted networks. Redis Pub/Sub is ephemeral: it is intended for live signaling, not durable game messages. If a target server is down, the client must reconnect and renegotiate. The adapter itself routes signaling between instances.
+
+## Production deployment and security
+
+- Put the HTTP and WebSocket listener behind a TLS-terminating reverse proxy and use HTTPS/WSS publicly. The sample server itself does not terminate TLS.
+- Bind to a private interface; do not expose plain HTTP/WS on the public internet.
+- Configure proxy forwarding and trusted client IP handling deliberately. This sample uses the direct TCP peer address and does not trust `X-Forwarded-For`.
+- Restrict database and Redis network access; use least-privilege credentials and rotate secrets.
+- Add monitoring, backups, alerting, capacity planning and real device/NAT tests.
+- The example is not a managed service and does not provide matchmaking, lobby discovery, a client push subscription for state changes, or anti-cheat guarantees.

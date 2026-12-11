@@ -155,9 +155,47 @@ const match = await AuthoritativeRoom.open(
 const result = await match.apply(playerIdFromVerifiedSession, operationId, { points: 10 }, expectedVersion);
 ```
 
-The repository also includes a runnable single-instance Node.js host in `examples/backend`: it adapts `ws` to `SignalingHub`, verifies HMAC player tokens, enforces an exact Origin allowlist, connection caps, message-size/rate limits and heartbeat cleanup, and exposes `/health`. The host still needs secure TLS/WSS ingress in production and shared room routing plus distributed rate limiting for multiple instances. TURN credentials are supplied by your server callback; keep the TURN shared secret server-side and issue short-lived credentials. The authoritative room requires application-specific authorization and reducer logic. Use an atomic durable store for production; the in-memory mode is not crash durable.
+The repository includes a runnable Node.js host in `examples/backend`. It adapts `ws` to `SignalingHub`, verifies expiring HMAC player tokens, applies origin and connection controls, and exposes a health endpoint.
 
-### Runnable Node.js signaling backend\n\nStart the example host after configuring its environment:\n\n```sh\ncp examples/backend/.env.example .env\n# Replace GAMELINK_TOKEN_SECRET and set exact ALLOWED_ORIGINS.\nnpm run start:backend\n```\n\nThe default listener is `127.0.0.1:8787`; `GET /health` reports process health and room/client counts, and WebSocket signaling uses `/signaling`. The example uses HMAC-SHA256 tokens with `sub` (player ID) and `exp` (Unix expiry). Issue them only from your trusted backend. Keep the secret private. See [the backend example guide](./examples/backend/README.md) for all settings and deployment boundaries.\n\n### Browser demo
+Optional production services complete the hybrid backend:
+- **TURN:** coturn REST credentials are generated per authenticated player and expire after a configurable interval. The TURN shared secret stays on the server.
+- **PostgreSQL:** `PostgresAuthoritativeRoomStore` persists versioned snapshots and idempotency records. The API holds a PostgreSQL advisory transaction lock across load, authorization, reduction and save, preventing separate API instances from applying operations against stale room state.
+- **HTTP API:** authenticated snapshot reads and idempotent authoritative operations are available under `/api/games/:gameId/rooms/:roomId/`.
+- **Redis:** optional shared room membership, peer presence, cross-instance offer/answer/ICE routing and distributed IP rate limiting enable multiple signaling instances.
+
+The example game rules in `examples/backend/game-rules.mjs` are deliberately illustrative. Replace them with your own trusted authorization and reducer logic. Production still requires TLS/WSS ingress, secure secret management, network/firewall configuration for coturn, monitoring and real deployment validation. See [the backend deployment guide](./examples/backend/README.md).
+
+### Runnable Node.js backend
+
+```sh
+cp examples/backend/.env.example .env
+# Configure the required HMAC secret and exact browser origins.
+# Set DATABASE_URL for the authoritative HTTP API.
+# Set REDIS_URL for multi-instance signaling.
+# Set TURN_URLS and TURN_SHARED_SECRET when coturn is deployed.
+npm run start:backend
+```
+
+The default listener is `127.0.0.1:8787`. Check `GET /health`; WebSocket signaling uses `/signaling`. The authoritative API requires a PostgreSQL `DATABASE_URL`. Redis and TURN are optional for a single-instance setup.
+
+For browser clients, the SDK exports `AuthoritativeClient`:
+
+```ts
+import { AuthoritativeClient } from "@gamelink-js/core";
+
+const authority = new AuthoritativeClient({
+  baseUrl: "https://api.example.com",
+  gameId: "space-arena",
+  roomId: "match-42",
+  getToken: () => authSession.getGameLinkToken()
+});
+const snapshot = await authority.getSnapshot();
+await authority.apply(crypto.randomUUID(), { type: "add-score", amount: 10 }, snapshot.version);
+```
+
+The client only carries a short-lived bearer token. Game rules and authorization remain on the server.
+
+### Browser demo
 - QR-based manual offer/answer exchange between two devices.
 - Camera scanning and QR generation in the example application.
 - Bidirectional chat over the established WebRTC data channel.
@@ -181,6 +219,7 @@ Run the library checks:
 npm run typecheck
 npm test
 npm run build
+npm run test:backend
 ```
 
 Run and check the QR pairing demo:
@@ -432,10 +471,10 @@ The SDK provides optional signing and verification hooks for relayed CRDT frames
 The following items are **not implemented as complete features** in the current version:
 
 - Room discovery, invitations, matchmaking, lobby and player presence.
-- Multi-instance signaling room routing, distributed rate limiting, production TLS/WSS ingress and operational monitoring. A runnable single-instance Node.js WebSocket host is included.
-- Automatic replica stability tracking and wiring authoritative room snapshots/operations into a production database and client protocol.
+- Production TLS/WSS ingress, deployment-specific firewall/NAT configuration, monitoring and cross-browser/device validation. A Redis-backed multi-instance signaling adapter and distributed IP rate limiting are implemented in the reference backend.
+- Automatic replica stability tracking; the PostgreSQL-backed authoritative HTTP API is available, but CRDT replica membership and stability detection remain application responsibilities.
 - Network-authoritative team, turn and score synchronization; current helpers are local utilities.
-- TURN deployment, credential issuer and operational monitoring.
+- Operating and monitoring a production coturn deployment; the backend can issue coturn REST credentials when configured.
 - Cryptographic peer authentication.
 - Broader real-device and cross-browser validation, including restrictive NAT environments.
 - IndexedDB browser integration tests and broader upgrade/migration fixtures.

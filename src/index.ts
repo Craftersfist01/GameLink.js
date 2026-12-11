@@ -59,9 +59,13 @@ export type {
   SignalingIdentity,
   SignalingIceServer,
   SignalingSocket,
-  SignalingJoinContext
+  SignalingJoinContext,
+  SignalingClusterAdapter,
+  SignalingClusterDelivery
 } from "./server/SignalingHub";
 export { AuthoritativeRoom } from "./server/AuthoritativeRoom";
+export { AuthoritativeClient, AuthoritativeClientError } from "./server/AuthoritativeClient";
+export type { AuthoritativeClientOptions, AuthoritativeClientApplyResult } from "./server/AuthoritativeClient";
 export type {
   AuthoritativeOperationIdentity,
   AuthoritativeRoomSnapshot,
