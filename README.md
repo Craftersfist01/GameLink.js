@@ -54,7 +54,9 @@ await mesh.syncNow();
 mesh.close();
 ```
 
-G-Counter and OR-Set are state-based CRDTs: their merge operations are associative, commutative and idempotent. OR-Set removals retain tombstones until an application supplies a causally stable vector. The SDK compresses eligible tombstones into per-actor sequence ranges, which continue to reject delayed adds from stale replicas. A stable vector is tombstone-aware: for each replica actor, every replica that may rejoin must have acknowledged the final removal state for all tags up to that sequence. The SDK does not implement replica membership or stability detection. Configure a unique persistent replicaId per installation; never reuse it after losing that installation's CRDT state.
+G-Counter and OR-Set are state-based CRDTs: their merge operations are associative, commutative and idempotent. OR-Set removals retain tombstones until an application supplies a causally stable vector. The SDK compresses eligible tombstones into per-actor sequence ranges, which continue to reject delayed adds from stale replicas. `ReplicaStabilityTracker` provides leased replica membership and acknowledgement aggregation. Register each installation with a fresh unguessable session token, call `markSynchronized()` only after it has loaded the current full snapshot, and periodically call `heartbeat()` and `acknowledge()` with tombstone-aware actor watermarks. `getStableVector()` returns the minimum acknowledgement across every live synchronized member; an unsynchronized member blocks compaction. Expired members are removed, and any returning installation must register a new session and load a fresh full snapshot before participating again. `MeshCrdtSync.compactStableSets(tracker)` applies the resulting vector to every local OR-Set.
+
+The tracker is a state machine, not a distributed database. In multi-process deployments, persist `exportSnapshot()` atomically in a trusted shared store and serialize concurrent membership/acknowledgement changes with a database transaction or distributed lock. Do not use independent in-memory trackers on separate servers. The application must authenticate replica sessions and only acknowledge watermarks after the corresponding tombstone state has actually been observed. Configure a unique persistent replicaId per installation; never reuse it after losing that installation's CRDT state.
 
 Mesh gossip sends incremental deltas after local changes and full snapshots to newly ready peers or when syncNow() is called. Deltas are CRDT joins, so duplicate or reordered delivery is safe. Mesh forwarding relays through the Room graph, but it does not discover peers or establish WebRTC connections.
 
@@ -66,7 +68,7 @@ const ready = mesh.set<string>("readyPlayers");
 ready.compact({ "player-a": 42, "player-b": 17 });
 ```
 
-This compresses eligible remove-tags into actor sequence ranges. Those ranges still reject delayed adds from older replicas. GameLink does not track replica membership or calculate safe watermarks for you.
+This compresses eligible remove-tags into actor sequence ranges. Those ranges still reject delayed adds from older replicas. The tracker only computes safe watermarks when its membership state is stored and updated through one trusted, serialized shared registry.
 
 Security is application-configured. `requireSignatures` should be enabled with cryptographic `signPayload` and `verifyPayload` implementations and trusted public-key distribution. Signatures authenticate the original frame; they do not encrypt it or make an untrusted game host authoritative. Without signature verification and peer authorization, connected peers must be treated as untrusted.
 
@@ -472,7 +474,7 @@ The following items are **not implemented as complete features** in the current 
 
 - Room discovery, invitations, matchmaking, lobby and player presence.
 - Production TLS/WSS ingress, deployment-specific firewall/NAT configuration, monitoring and cross-browser/device validation. A Redis-backed multi-instance signaling adapter and distributed IP rate limiting are implemented in the reference backend.
-- Automatic replica stability tracking; the PostgreSQL-backed authoritative HTTP API is available, but CRDT replica membership and stability detection remain application responsibilities.
+- A shared durable PostgreSQL adapter for replica stability membership; the SDK now provides the leased tracker and safe compaction API, but multi-process persistence must be configured by the application.
 - Network-authoritative team, turn and score synchronization; current helpers are local utilities.
 - Operating and monitoring a production coturn deployment; the backend can issue coturn REST credentials when configured.
 - Cryptographic peer authentication.
