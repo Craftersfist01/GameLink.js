@@ -51,7 +51,7 @@ Repository: https://github.com/Craftersfist01/GameLink.js
 
 ## Not implemented or not yet production-verified
 
-- Production deployment and WebSocket adapter for SignalingHub; TLS/WSS, origin/rate controls, multi-instance routing and operational monitoring remain deployment work.
+- Multi-instance signaling room routing, distributed rate limiting, production TLS/WSS ingress and operational monitoring. A runnable single-instance Node.js `ws` adapter with origin allowlisting, connection/message limits, HMAC token verification, heartbeat cleanup and health endpoint is implemented in `examples/backend`.
 - Room discovery/invitations/lobby and player presence; current Room only coordinates already-negotiated peer connections.
 - Network-authoritative replication and persistence for team, turn, timer and score state; current helpers are local utilities, while ChatService uses Room reliable broadcast.
 - Replica membership/stability tracking for automatic tombstone compaction and authoritative server synchronization.
@@ -100,5 +100,5 @@ A feature is done only when its public contract is documented, behavior is teste
 3. Pairing/rooms: production signaling transport, secure peer identity, room lifecycle, invitations and lobby (a QR-based manual demo already exists).
 4. Reliability and synchronization: ACK policy, bounded retries, a persistent at-least-once message outbox, application-signaled reconnect, one-peer snapshot/operation synchronization and bounded multi-peer G-Counter/OR-Set gossip are implemented; next are automatic replica stability tracking and server authority.
 5. Game services: chat, teams, turns, timers and score helpers.
-6. Hybrid mode: signaling service, TURN deployment guide and authoritative backend example.
+6. Hybrid mode:\n   - [x] Authenticated SignalingHub and AuthoritativeRoom primitives.\n   - [x] Runnable single-instance Node.js WebSocket host, HMAC token verification, origin/connection/message limits, health endpoint and graceful shutdown.\n   - [ ] TURN deployment guide and short-lived credential issuer.\n   - [ ] Production database adapter and HTTP/client API for authoritative operations and snapshots.\n   - [ ] Multi-instance routing and production deployment validation.
 7. 1.0: cross-browser/device testing, security review, stable API and tagged release.
