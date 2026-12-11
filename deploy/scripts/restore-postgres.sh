@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "\${BASH_SOURCE[0]}")/../.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 COMPOSE=(docker compose --env-file "$ROOT/.env" -f "$ROOT/deploy/docker-compose.yml")
-BACKUP="\${1:-}"
+BACKUP="${1:-}"
 
-if [[ "\${CONFIRM_RESTORE:-}" != "YES" ]]; then
+if [[ "${CONFIRM_RESTORE:-}" != "YES" ]]; then
   echo "Restore is destructive. Re-run with CONFIRM_RESTORE=YES after verifying the backup." >&2
   exit 2
 fi
@@ -18,5 +18,5 @@ if [[ ! -f "$ROOT/.env" ]]; then
   exit 1
 fi
 
-"\${COMPOSE[@]}" exec -T postgres sh -c 'pg_restore --clean --if-exists --no-owner --no-privileges -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < "$BACKUP"
+"${COMPOSE[@]}" exec -T postgres sh -c 'pg_restore --clean --if-exists --no-owner --no-privileges -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < "$BACKUP"
 echo "Restore completed from $BACKUP"
