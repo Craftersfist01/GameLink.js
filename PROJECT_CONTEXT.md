@@ -46,13 +46,13 @@ Repository: https://github.com/Craftersfist01/GameLink.js
 - Game services: bounded reliable Room chat, local team roster, deterministic turn manager, pausable one-shot timer and local scoreboard/ranking helpers.
 - Hybrid backend primitives: authenticated transport-neutral SignalingHub with bounded room admission and offer/answer/ICE relay; optional server-provided ICE/TURN configuration.
 - AuthoritativeRoom state engine with serialized actions, authorization callback, optimistic version checks, bounded idempotency ledger and optional atomic snapshot store.
-- Node.js hybrid host with coturn REST credential generation, PostgreSQL snapshot persistence and cross-process advisory-lock serialization, authenticated HTTP snapshot/operation API, typed AuthoritativeClient, and Redis multi-instance signaling/rate limiting.
+- Node.js hybrid host with coturn REST credential generation, PostgreSQL snapshot persistence and cross-process advisory-lock serialization, authenticated HTTP snapshot/operation API, authenticated SSE snapshot subscriptions with Redis cross-instance fan-out, typed AuthoritativeClient, and Redis multi-instance signaling/rate limiting.
 - Unit tests for signaling authentication, routing, concurrent room capacity, authoritative action ordering, persistence, replay and storage failure.
 - Unit tests for local storage, lifecycle, signaling/message protocol, peer delivery and room behavior.
 
 ## Not implemented or not yet production-verified
 
-- Production TLS/WSS ingress, deployment validation and operational monitoring. The Node.js host includes a Redis-backed multi-instance room directory, presence and signaling relay, plus distributed IP rate limiting.
+- Production TLS/WSS ingress, deployment validation and operational monitoring. The Node.js host includes a Redis-backed multi-instance room directory, presence and signaling relay, distributed IP rate limiting, and authenticated live snapshot fan-out; proxy/TLS operation still needs deployment validation.
 - Room discovery/invitations/lobby and player presence; current Room only coordinates already-negotiated peer connections.
 - Network-authoritative replication and persistence for team, turn, timer and score state; current helpers are local utilities, while ChatService uses Room reliable broadcast.
 - Automatic CRDT replica membership/stability tracking for safe tombstone compaction; authoritative room snapshots and operations now use the PostgreSQL HTTP API.
