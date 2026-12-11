@@ -208,7 +208,10 @@ export function createBackendServer({ env = process.env, logger = console } = {}
   async function publishLiveSnapshot(gameId, roomId, snapshot) {
     const context = { gameId, roomId };
     broadcastLiveSnapshot(context, snapshot);
-    if (cluster?.publishRoomUpdate) await cluster.publishRoomUpdate(context, snapshot);
+    if (cluster?.publishRoomUpdate) {
+      try { await cluster.publishRoomUpdate(context, snapshot); }
+      catch (error) { logger.error?.("[GameLink live snapshot publish]", error); }
+    }
   }
 
   async function withAuthoritativeRoom(gameId, roomId, operation) {
@@ -304,7 +307,6 @@ export function createBackendServer({ env = process.env, logger = console } = {}
 
     try {
       if (match[3] === "events" && request.method === "GET") {
-        const snapshot = await withAuthoritativeRoom(gameId, roomId, room => room.getSnapshot());
         response.writeHead(200, {
           "content-type": "text/event-stream; charset=utf-8",
           "cache-control": "no-cache, no-transform",
@@ -312,7 +314,6 @@ export function createBackendServer({ env = process.env, logger = console } = {}
           "x-accel-buffering": "no",
           ...(origin ? { "access-control-allow-origin": origin, vary: "Origin" } : {})
         });
-        response.write(`event: snapshot\ndata: ${JSON.stringify(snapshot)}\n\n`);
         const key = roomSubscriptionKey(gameId, roomId);
         const clients = liveSubscribers.get(key) ?? new Set();
         clients.add(response);
@@ -322,6 +323,8 @@ export function createBackendServer({ env = process.env, logger = console } = {}
           if (clients.size === 0) liveSubscribers.delete(key);
         };
         response.on("close", cleanup);
+        const snapshot = await withAuthoritativeRoom(gameId, roomId, room => room.getSnapshot());
+        if (!response.destroyed) response.write(`event: snapshot\ndata: ${JSON.stringify(snapshot)}\n\n`);
         return;
       }
       if (match[3] === "snapshot" && request.method === "GET") {
