@@ -57,7 +57,6 @@ Repository: https://github.com/Craftersfist01/GameLink.js
 - Automatic CRDT replica membership/stability tracking for safe tombstone compaction; authoritative room snapshots and operations now use the PostgreSQL HTTP API.
 - IndexedDB browser integration tests and broader upgrade/migration fixtures.
 - Production coturn deployment/monitoring and secure TURN secret operations; coturn REST credential generation and an example server configuration are implemented.
-- Production TLS/WSS ingress, real deployment validation and monitoring.
 - Automatic CRDT replica stability tracking and client-side streaming/subscription protocol; authenticated HTTP snapshots and operations plus a typed HTTP client are implemented.
 - Cryptographic peer authentication and trusted identity binding.
 - Real-device testing across iPadOS Safari, desktop browsers and restrictive NATs.
