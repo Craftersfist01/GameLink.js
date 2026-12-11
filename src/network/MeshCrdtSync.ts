@@ -17,10 +17,17 @@ export interface MeshCrdtFrame {
   originId: string;
   path: string[];
   state: MeshCrdtSnapshot;
+  /** Missing means a full snapshot for backwards compatibility. */
+  kind?: "snapshot" | "delta";
   signature?: string;
 }
 
 export interface MeshCrdtSyncOptions {
+  /**
+   * Stable, unique ID for this CRDT replica. Keep it across reloads while local
+   * state is retained; use a new ID if that state is lost. Defaults to localPlayerId.
+   */
+  replicaId?: string;
   /** Maximum relay hops. Defaults to 8. */
   maxHops?: number;
   /** Maximum recently processed frame IDs. Defaults to 10000. */
@@ -97,7 +104,10 @@ export class MeshCrdtSync {
   private readonly sets = new Map<string, ORSet<unknown>>();
   private readonly seen = new Map<string, true>();
   private readonly unsubscribers: Array<() => void> = [];
+  private lastPublishedSnapshot?: MeshCrdtSnapshot;
+  private publishTail: Promise<void> = Promise.resolve();
   private closed = false;
+  private readonly replicaId: string;
   private readonly maxHops: number;
   private readonly maxSeenFrames: number;
   private readonly maxStateBytes: number;
@@ -110,6 +120,8 @@ export class MeshCrdtSync {
     private readonly room: Room,
     private readonly options: MeshCrdtSyncOptions = {}
   ) {
+    this.replicaId = options.replicaId ?? room.options.localPlayerId;
+    if (!validId(this.replicaId)) throw new TypeError("replicaId must contain between 1 and 128 characters.");
     this.maxHops = options.maxHops ?? 8;
     this.maxSeenFrames = options.maxSeenFrames ?? 10000;
     this.maxStateBytes = options.maxStateBytes ?? 48 * 1024;
@@ -159,9 +171,9 @@ export class MeshCrdtSync {
     let counter = this.counters.get(name);
     if (!counter) {
       this.assertStructureCapacity(this.counters.size + this.sets.size + 1);
-      counter = new GCounter(this.room.options.localPlayerId, () => {
+      counter = new GCounter(this.replicaId, () => {
         this.events.emit("change", { kind: "counter", name, value: counter!.value, source: "local" });
-        void this.publishAsync().catch(error => this.emitError(undefined, error));
+        void this.publishDeltaAsync().catch(error => this.emitError(undefined, error));
       }, this.maxCounterActors);
       this.counters.set(name, counter);
     }
@@ -175,9 +187,9 @@ export class MeshCrdtSync {
     let set = this.sets.get(name);
     if (!set) {
       this.assertStructureCapacity(this.counters.size + this.sets.size + 1);
-      set = new ORSet<unknown>(this.room.options.localPlayerId, () => {
+      set = new ORSet<unknown>(this.replicaId, () => {
         this.events.emit("change", { kind: "set", name, value: set!.values(), source: "local" });
-        void this.publishAsync().catch(error => this.emitError(undefined, error));
+        void this.publishDeltaAsync().catch(error => this.emitError(undefined, error));
       }, this.maxSetEntries, this.maxSetTags);
       this.sets.set(name, set);
     }
@@ -197,6 +209,7 @@ export class MeshCrdtSync {
     this.assertOpen();
     const parsed = this.validateSnapshot(input);
     this.mergeSnapshot(parsed, "remote");
+    void this.publishDeltaAsync().catch(error => this.emitError(undefined, error));
     if (this.options.persistSnapshot) {
       void this.persistCurrentState().catch(error => this.emitError(undefined, error));
     }
@@ -210,7 +223,7 @@ export class MeshCrdtSync {
   /** Broadcast current state; await completion of any configured signing operation. */
   async syncNow(): Promise<void> {
     this.assertOpen();
-    await this.publishAsync();
+    await this.publishSnapshotAsync();
   }
 
   /** Remove listeners; the Room and its PeerConnections remain open. */
@@ -250,14 +263,14 @@ export class MeshCrdtSync {
 
     for (const [name, state] of counterEntries) {
       validName(name);
-      const validator = new GCounter(this.room.options.localPlayerId, () => {}, this.maxCounterActors);
+      const validator = new GCounter(this.replicaId, () => {}, this.maxCounterActors);
       validator.merge(state);
       counters[name] = validator.exportState();
     }
     for (const [name, state] of setEntries) {
       validName(name);
       const validator = new ORSet<unknown>(
-        this.room.options.localPlayerId, () => {}, this.maxSetEntries, this.maxSetTags
+        this.replicaId, () => {}, this.maxSetEntries, this.maxSetTags
       );
       validator.merge(state);
       sets[name] = validator.exportState();
@@ -298,34 +311,85 @@ export class MeshCrdtSync {
     await this.options.persistSnapshot?.(snapshot);
   }
 
-  private async publishAsync(): Promise<void> {
+  private publishDeltaAsync(): Promise<void> {
+    const task = this.publishTail.catch(() => undefined).then(() => this.publishDeltaNow());
+    this.publishTail = task;
+    return task;
+  }
+
+  private publishSnapshotAsync(): Promise<void> {
+    const task = this.publishTail.catch(() => undefined).then(() => this.publishSnapshotNow());
+    this.publishTail = task;
+    return task;
+  }
+
+  private async publishDeltaNow(): Promise<void> {
     if (this.closed) return;
     try {
-      const state = this.buildSnapshot();
-      this.assertStateSize(state);
-      if (this.options.persistSnapshot) await this.persistSnapshot(state);
+      const current = this.buildSnapshot();
+      this.assertStateSize(current);
+      if (this.options.persistSnapshot) await this.persistSnapshot(current);
       if (this.room.playerIds.length === 0) return;
-      const frame: MeshCrdtFrame = {
-        version: 1,
-        id: createId(),
-        originId: this.room.options.localPlayerId,
-        path: [this.room.options.localPlayerId],
-        state
-      };
-      if (this.options.signPayload) {
-        frame.signature = await this.options.signPayload(this.signedContent(frame));
-        if (typeof frame.signature !== "string" || frame.signature.length === 0 || frame.signature.length > 2048) {
-          throw new TypeError("signPayload must return a signature between 1 and 2048 characters.");
-        }
-      }
+      const previous = this.lastPublishedSnapshot ?? { version: 1 as const, gameId: current.gameId, roomId: current.roomId, counters: {}, sets: {} };
+      const delta = this.createDelta(current, previous);
+      if (Object.keys(delta.counters).length === 0 && Object.keys(delta.sets).length === 0) return;
+      const frame: MeshCrdtFrame = { version: 1, id: createId(), originId: this.room.options.localPlayerId, path: [this.room.options.localPlayerId], state: delta, kind: "delta" };
+      if (this.options.signPayload) await this.signFrame(frame);
       this.remember(frame.originId, frame.id);
       this.forward(frame, undefined);
+      this.lastPublishedSnapshot = current;
     } catch (error) {
       this.emitError(undefined, error);
       throw toError(error);
     }
   }
 
+  private async publishSnapshotNow(): Promise<void> {
+    if (this.closed) return;
+    try {
+      const state = this.buildSnapshot();
+      this.assertStateSize(state);
+      if (this.options.persistSnapshot) await this.persistSnapshot(state);
+      if (this.room.playerIds.length === 0) return;
+      const frame: MeshCrdtFrame = { version: 1, id: createId(), originId: this.room.options.localPlayerId, path: [this.room.options.localPlayerId], state };
+      if (this.options.signPayload) await this.signFrame(frame);
+      this.remember(frame.originId, frame.id);
+      this.forward(frame, undefined);
+      this.lastPublishedSnapshot = state;
+    } catch (error) {
+      this.emitError(undefined, error);
+      throw toError(error);
+    }
+  }
+
+  private createDelta(current: MeshCrdtSnapshot, previous: MeshCrdtSnapshot): MeshCrdtSnapshot {
+    const counters: Record<string, GCounterState> = Object.create(null) as Record<string, GCounterState>;
+    const sets: Record<string, ORSetState<unknown>> = Object.create(null) as Record<string, ORSetState<unknown>>;
+    for (const [name, state] of Object.entries(current.counters)) {
+      const previousComponents = previous.counters[name]?.components ?? {};
+      const components: Record<string, number> = Object.create(null) as Record<string, number>;
+      for (const [actor, value] of Object.entries(state.components)) if (value > (previousComponents[actor] ?? 0)) components[actor] = value;
+      if (Object.keys(components).length > 0) counters[name] = { components };
+    }
+    for (const [name, state] of Object.entries(current.sets)) {
+      const previousState = previous.sets[name];
+      const previousTags = new Map<string, Set<string>>();
+      for (const entry of previousState?.entries ?? []) previousTags.set(canonicalJson(entry.value), new Set(entry.tags));
+      const entries = state.entries.map(entry => ({ value: entry.value, tags: entry.tags.filter(tag => !previousTags.get(canonicalJson(entry.value))?.has(tag)) })).filter(entry => entry.tags.length > 0);
+      const previousRemoved = new Set(previousState?.removed ?? []);
+      const removed = state.removed.filter(tag => !previousRemoved.has(tag));
+      const rangesChanged = canonicalJson(state.removedRanges ?? {}) !== canonicalJson(previousState?.removedRanges ?? {});
+      const removedRanges = rangesChanged ? (state.removedRanges ?? {}) : {};
+      if (entries.length > 0 || removed.length > 0 || Object.keys(removedRanges).length > 0) sets[name] = { entries, removed, removedRanges };
+    }
+    return { version: 1, gameId: current.gameId, roomId: current.roomId, counters, sets };
+  }
+
+  private async signFrame(frame: MeshCrdtFrame): Promise<void> {
+    if (!this.options.signPayload) return;
+    frame.signature = await this.options.signPayload(this.signedContent(frame));
+    if (typeof frame.signature !== "string" || frame.signature.length === 0 || frame.signature.length > 2048) throw new TypeError("signPayload must return a signature between 1 and 2048 characters.");
+  }
   private sendSnapshotTo(peerId: string): void {
     void this.sendSnapshotToAsync(peerId).catch(error => this.emitError(peerId, error));
   }
@@ -342,12 +406,7 @@ export class MeshCrdtSync {
       path: [this.room.options.localPlayerId],
       state
     };
-    if (this.options.signPayload) {
-      frame.signature = await this.options.signPayload(this.signedContent(frame));
-      if (typeof frame.signature !== "string" || frame.signature.length === 0 || frame.signature.length > 2048) {
-        throw new TypeError("signPayload must return a signature between 1 and 2048 characters.");
-      }
-    }
+    await this.signFrame(frame);
     this.remember(frame.originId, frame.id);
     this.sendTo(peerId, frame);
   }
@@ -396,7 +455,7 @@ export class MeshCrdtSync {
 
   private parseFrame(input: unknown, senderId: string): MeshCrdtFrame {
     if (!isObject(input) || input.version !== 1 || !validId(input.id)
-      || !validId(input.originId) || !Array.isArray(input.path)
+      || !validId(input.originId) || (input.kind !== undefined && input.kind !== "snapshot" && input.kind !== "delta") || !Array.isArray(input.path)
       || input.path.length === 0 || input.path.length > this.maxHops + 1
       || input.path.some(item => !validId(item))
       || new Set(input.path).size !== input.path.length
@@ -443,7 +502,8 @@ export class MeshCrdtSync {
       originId: frame.originId,
       gameId: this.room.options.gameId,
       roomId: this.room.options.roomId,
-      state: frame.state
+      state: frame.state,
+      ...(frame.kind === "delta" ? { kind: "delta" } : {})
     });
   }
 

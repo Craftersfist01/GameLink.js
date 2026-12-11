@@ -228,6 +228,7 @@ This first version keeps state and history in memory, limits snapshot size, and 
 import { MeshCrdtSync } from "./src";
 
 const mesh = new MeshCrdtSync(room, {
+  replicaId: persistentReplicaId,
   authorizePeer: playerId => trustedPlayerIds.has(playerId),
   authorizeOrigin: (originId, relayPeerId) => trustedPlayerIds.has(originId) && trustedPlayerIds.has(relayPeerId),
   requireSignatures: true,
@@ -244,13 +245,19 @@ mesh.applySnapshot(saved);
 mesh.close();
 ```
 
-`MeshCrdtSync` listens to Room messages and `peerready`. It sends the current state to newly ready peers and forwards unseen frames to peers not already in the relay path. Each frame has a bounded hop path and a bounded replay cache. The Room must already contain negotiated peer connections; this class does not perform discovery or signaling.
+`MeshCrdtSync` listens to Room messages and `peerready`. It sends the current state to newly ready peers and forwards unseen frames to peers not already in the relay path. Each frame has a bounded hop path and a bounded replay cache. The Room must already contain negotiated peer connections; this class does not perform discovery or signaling. Set `replicaId` to a stable, unique ID for this local installation and persist it alongside the CRDT database. It defaults to `Room.localPlayerId` for compatibility, but a player ID shared by multiple devices is not a safe replica identity. If the local CRDT database is lost, generate a new replica ID instead of reusing the old one.
 
 `GCounter` supports positive increments and merges each actor component using `max`. `ORSet` supports `add`, `remove`, `has` and `values`; removal tombstones only add-tags observed by that replica, so a concurrent unseen add survives. Both are state-based CRDTs with associative, commutative and idempotent merge operations.
 
+`ORSet.compact(stableVector)` compresses remove-tags whose actor sequence is at or below the supplied watermark into compact actor sequence ranges and drops the corresponding old entry tags. It returns the number of explicit tombstones compressed. Those ranges are merged with later state and suppress delayed add-tags from stale replicas.
+
+The stable vector is an application responsibility. For each actor, its value is a tombstone-aware watermark: every replica that may rejoin must have acknowledged the final removal state for all add-tags up to that sequence. Merely acknowledging the add sequence is not enough. If an offline replica is not included, it may still hold state that can resurrect an element; do not compact past its acknowledgement. This API does not provide replica membership, heartbeat tracking or automatic causal-stability detection. The vector is keyed by the CRDT replica ID, not necessarily the player's account ID. Sequence gaps are safe: only explicit remove-tags at or below the watermark are compacted.
+
+Mesh updates are sent as incremental CRDT deltas after local changes. Deltas contain only newly observed counter components, add-tags, remove-tags and changed compacted ranges. They are forwarded through the Room graph. Newly ready peers and explicit syncNow() calls receive a full snapshot. Delta merges remain associative, commutative and idempotent; use full snapshots to repair a peer after missed delivery or reconnect.
+
 Security options include `authorizePeer`, `authorizeOrigin`, `maxHops`, `maxSeenFrames`, `maxStateBytes`, actor/element/tag limits and optional asynchronous signature hooks. Set `requireSignatures: true` and provide real cryptographic sign/verify functions backed by trusted keys for authenticated origins. The SDK does not distribute keys. Signatures cover immutable frame content, while relay path metadata can change. WebRTC transport encryption is not a substitute for application-level identity.
 
-CRDT state is bounded and in-memory by default. OR-Set tombstones are retained to preserve remove semantics; there is no causal-stability garbage collector yet. G-Counters cannot decrement. Mesh gossip sends state snapshots, not compact deltas, and is intended for small game state.
+CRDT state is bounded and in-memory by default unless wrapped with PersistentMeshCrdtSync. G-Counters cannot decrement. Delta gossip reduces routine update payloads, while full snapshots remain available for peer initialization and repair. Compact ranges retain causal deletion knowledge and are themselves bounded by the configured tag/state limits.
 
 ## Durable multi-peer CRDT storage
 

@@ -31,7 +31,7 @@ export type { RoomOptions, RoomEvents, RoomBroadcastResult } from "./network/Roo
 export { StateSync } from "./network/StateSync";
 export type { StateSyncOptions, StateSyncEvents, SyncOperation, SyncRecord, SyncSnapshot } from "./network/StateSync";
 export { GCounter, ORSet, canonicalJson } from "./network/Crdt";
-export type { GCounterState, ORSetState, ORSetEntry, CrdtChangeListener } from "./network/Crdt";
+export type { GCounterState, ORSetState, ORSetEntry, ORSetRemovedRange, CrdtChangeListener } from "./network/Crdt";
 export { MeshCrdtSync } from "./network/MeshCrdtSync";
 export type { MeshCrdtSyncOptions, MeshCrdtSyncEvents, MeshCrdtSnapshot, MeshCrdtFrame } from "./network/MeshCrdtSync";
 

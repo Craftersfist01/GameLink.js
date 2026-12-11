@@ -40,6 +40,8 @@ import { MeshCrdtSync, Room } from "./src";
 const room = new Room({ gameId: "my-game", roomId: "match-1", localPlayerId: "player-a" });
 // Attach already-negotiated PeerConnections to this Room.
 const mesh = new MeshCrdtSync(room, {
+  // Persist this ID with the local CRDT database; regenerate only if that state is lost.
+  replicaId: persistentReplicaId,
   authorizePeer: id => trustedPlayerIds.has(id),
   authorizeOrigin: (origin, relay) => trustedPlayerIds.has(origin) && trustedPlayerIds.has(relay),
   requireSignatures: true,
@@ -52,7 +54,19 @@ await mesh.syncNow();
 mesh.close();
 ```
 
-G-Counter and OR-Set are state-based CRDTs: their merge operations are associative, commutative and idempotent. OR-Set removals retain tombstones; configure limits for the expected session size. Mesh forwarding relays through the Room graph, but it does not discover peers or establish WebRTC connections.
+G-Counter and OR-Set are state-based CRDTs: their merge operations are associative, commutative and idempotent. OR-Set removals retain tombstones until an application supplies a causally stable vector. The SDK compresses eligible tombstones into per-actor sequence ranges, which continue to reject delayed adds from stale replicas. A stable vector is tombstone-aware: for each replica actor, every replica that may rejoin must have acknowledged the final removal state for all tags up to that sequence. The SDK does not implement replica membership or stability detection. Configure a unique persistent replicaId per installation; never reuse it after losing that installation's CRDT state.
+
+Mesh gossip sends incremental deltas after local changes and full snapshots to newly ready peers or when syncNow() is called. Deltas are CRDT joins, so duplicate or reordered delivery is safe. Mesh forwarding relays through the Room graph, but it does not discover peers or establish WebRTC connections.
+
+To compact OR-Set tombstones, pass a stable vector maintained by your application:
+
+```ts
+const ready = mesh.set<string>("readyPlayers");
+// Only use a watermark after every replica that may rejoin has acknowledged it.
+ready.compact({ "player-a": 42, "player-b": 17 });
+```
+
+This compresses eligible remove-tags into actor sequence ranges. Those ranges still reject delayed adds from older replicas. GameLink does not track replica membership or calculate safe watermarks for you.
 
 Security is application-configured. `requireSignatures` should be enabled with cryptographic `signPayload` and `verifyPayload` implementations and trusted public-key distribution. Signatures authenticate the original frame; they do not encrypt it or make an untrusted game host authoritative. Without signature verification and peer authorization, connected peers must be treated as untrusted.
 
@@ -357,7 +371,7 @@ The following items are **not implemented as complete features** in the current 
 
 - Room discovery, invitations, matchmaking, lobby and player presence.
 - Hosted signaling infrastructure and deployment-specific signaling protocol.
-- OR-Set tombstone garbage collection, compact delta-state gossip and authoritative server synchronization.
+- Automatic replica stability tracking and authoritative server synchronization.
 - Production signaling service and TURN deployment.
 - Cryptographic peer authentication.
 - Broader real-device and cross-browser validation, including restrictive NAT environments.

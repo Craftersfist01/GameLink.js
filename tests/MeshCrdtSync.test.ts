@@ -8,6 +8,7 @@ import type { MessageEnvelope } from "../src/network/protocol";
 class FakeRoom {
   readonly events = new EventEmitter<RoomEvents>();
   readonly peers = new Map<string, FakeRoom>();
+  readonly sent: Array<{ type: string; payload: unknown }> = [];
   constructor(readonly options: RoomOptions) {}
   on<K extends keyof RoomEvents>(event: K, listener: (payload: RoomEvents[K]) => void): () => void {
     return this.events.on(event, listener);
@@ -22,6 +23,7 @@ class FakeRoom {
   sendTo(peerId: string, type: string, payload: unknown): string {
     const remote = this.peers.get(peerId);
     if (!remote) throw new Error("peer missing");
+    this.sent.push({ type, payload });
     const senderId = this.options.localPlayerId;
     const message: MessageEnvelope = {
       protocol: "gamelink",
@@ -109,10 +111,90 @@ describe("ORSet", () => {
     set.add("one");
     expect(() => set.add("two")).toThrow("element limit");
   });
+
+  it("compacts only causally stable tombstones and blocks stale resurrection", () => {
+    const current = new ORSet<string>("actor-a");
+    const staleReplica = new ORSet<string>("actor-b");
+    current.add("removed-item");
+    staleReplica.merge(current.exportState());
+
+    current.remove("removed-item");
+    expect(current.exportState().removed).toEqual(["actor-a#1"]);
+    expect(current.compact({ "actor-a": 0 })).toBe(0);
+    expect(current.compact({ "actor-a": 1 })).toBe(1);
+
+    const compacted = current.exportState();
+    expect(compacted.removed).toEqual([]);
+    expect(compacted.entries).toEqual([]);
+    expect(compacted.removedRanges).toEqual({ "actor-a": [{ start: 1, end: 1 }] });
+
+    staleReplica.merge(compacted);
+    expect(staleReplica.has("removed-item")).toBe(false);
+    current.merge(staleReplica.exportState());
+    expect(current.has("removed-item")).toBe(false);
+  });
+
+  it("keeps local add sequences monotonic after tombstone compaction", () => {
+    const set = new ORSet<string>("actor-a");
+    set.add("item");
+    set.remove("item");
+    set.compact({ "actor-a": 1 });
+    expect(set.add("item")).toBe(true);
+    expect(set.values()).toEqual(["item"]);
+    expect(set.exportState().entries[0].tags).toEqual(["actor-a#2"]);
+  });
+
+  it("preserves concurrent adds when merging compacted tombstones", () => {
+    const current = new ORSet<string>("actor-a");
+    const concurrent = new ORSet<string>("actor-b");
+    current.add("shared");
+    current.remove("shared");
+    current.compact({ "actor-a": 1 });
+    concurrent.add("shared");
+
+    concurrent.merge(current.exportState());
+    current.merge(concurrent.exportState());
+
+    expect(concurrent.has("shared")).toBe(true);
+    expect(current.has("shared")).toBe(true);
+  });
 });
 
 describe("MeshCrdtSync", () => {
-  it("forwards merged CRDT state across a three-peer chain", () => {
+  it("uses a stable replica ID for CRDT actor tags", () => {
+    const local = room("player-account");
+    const sync = new MeshCrdtSync(local as never, { replicaId: "device-installation-1" });
+    sync.counter("score").increment(2);
+    sync.set<string>("ready").add("player-account");
+
+    const snapshot = sync.exportSnapshot();
+    expect(snapshot.counters.score.components["device-installation-1"]).toBe(2);
+    expect(snapshot.sets.ready.entries[0].tags).toEqual(["device-installation-1#1"]);
+    sync.close();
+  });
+
+  it("sends incremental deltas after the initial full peer snapshot", async () => {
+    const a = room("delta-a");
+    const b = room("delta-b");
+    const source = new MeshCrdtSync(a as never);
+    const target = new MeshCrdtSync(b as never);
+    a.connect(b);
+    await vi.waitFor(() => expect(a.sent.length).toBeGreaterThan(0));
+    a.sent.length = 0;
+    source.counter("score").increment(1);
+
+    await vi.waitFor(() => expect(target.counter("score").value).toBe(1));
+    const sent = a.sent[a.sent.length - 1];
+    expect(sent.type).toBe("__gamelink_mesh_crdt");
+    expect((sent.payload as { kind?: string }).kind).toBe("delta");
+    expect((sent.payload as { state: { counters: Record<string, { components: Record<string, number> }> } })
+      .state.counters.score.components["delta-a"]).toBe(1);
+
+    source.close();
+    target.close();
+  });
+
+  it("forwards merged CRDT state across a three-peer chain", async () => {
     const a = room("a");
     const b = room("b");
     const c = room("c");
@@ -125,9 +207,11 @@ describe("MeshCrdtSync", () => {
     sa.counter("score").increment(7);
     sa.set<string>("ready").add("a");
 
-    expect(sb.counter("score").value).toBe(7);
-    expect(sc.counter("score").value).toBe(7);
-    expect(sc.set<string>("ready").has("a")).toBe(true);
+    await vi.waitFor(() => {
+      expect(sb.counter("score").value).toBe(7);
+      expect(sc.counter("score").value).toBe(7);
+      expect(sc.set<string>("ready").has("a")).toBe(true);
+    });
 
     sa.close();
     sb.close();
