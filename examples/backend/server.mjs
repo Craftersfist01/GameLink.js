@@ -378,7 +378,8 @@ export function createBackendServer({ env = process.env, logger = console } = {}
       const status = error?.statusCode ?? (/Version conflict/.test(message) ? 409
         : /not authorized/i.test(message) ? 403
         : error instanceof TypeError || error instanceof RangeError ? 400 : 500);
-      sendJson(response, status, { error: status >= 500 ? "Internal server error." : message }, origin);
+      if (response.headersSent) response.destroy();
+      else sendJson(response, status, { error: status >= 500 ? "Internal server error." : message }, origin);
     }
   }
 
