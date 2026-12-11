@@ -158,7 +158,7 @@ test("authoritative live SSE sends the initial snapshot and committed updates", 
     headers: { ...auth, accept: "text/event-stream" }, signal: controller.signal
   });
   assert.equal(stream.status, 200);
-  assert.match(stream.headers.get("content-type") || "", /text\\/event-stream/);
+  assert.match(stream.headers.get("content-type") || "", /text\/event-stream/);
   const reader = stream.body.getReader();
   const decoder = new TextDecoder();
   const first = await reader.read();
