@@ -52,6 +52,7 @@ export async function createRedisSignalingCluster(url, { serverId = randomUUID()
   subscriber.on("error", error => logger.error?.("[GameLink Redis subscriber]", error));
   await Promise.all([publisher.connect(), subscriber.connect()]);
   const listeners = new Set();
+  const joinedRooms = new Map();
   const serverKey = SERVER_PREFIX + serverId;
   await publisher.set(serverKey, "1", { EX: 60 });
 
@@ -67,7 +68,10 @@ export async function createRedisSignalingCluster(url, { serverId = randomUUID()
   });
 
   const heartbeat = setInterval(() => {
-    void publisher.set(serverKey, "1", { EX: 60 }).catch(error => logger.error?.("[GameLink Redis heartbeat]", error));
+    void (async () => {
+      await publisher.set(serverKey, "1", { EX: 60 });
+      for (const key of joinedRooms.keys()) await publisher.expire(key, 120);
+    })().catch(error => logger.error?.("[GameLink Redis heartbeat]", error));
   }, 20_000);
   heartbeat.unref?.();
 
@@ -83,6 +87,10 @@ export async function createRedisSignalingCluster(url, { serverId = randomUUID()
       if (Array.isArray(result) && result[0] === -1) throw new Error("Player is already connected to this room.");
       if (Array.isArray(result) && result[0] === -2) throw new Error("Room is full.");
       if (!Array.isArray(result)) throw new Error("Redis returned an invalid room admission result.");
+      const key = roomKey(context.gameId, context.roomId);
+      const members = joinedRooms.get(key) ?? new Set();
+      members.add(context.playerId);
+      joinedRooms.set(key, members);
       return result.map(String);
     },
     async leave(context) {
@@ -93,11 +101,19 @@ export async function createRedisSignalingCluster(url, { serverId = randomUUID()
         if redis.call('HLEN', KEYS[1]) == 0 then redis.call('DEL', KEYS[1]) end
         return 1
       `, { keys: [key], arguments: [context.playerId] });
+      const members = joinedRooms.get(key);
+      members?.delete(context.playerId);
+      if (members?.size === 0) joinedRooms.delete(key);
     },
     async send(context, targetPlayerId, payload) {
       if (closed) return false;
-      const owner = await publisher.hGet(roomKey(context.gameId, context.roomId), targetPlayerId);
+      const key = roomKey(context.gameId, context.roomId);
+      const owner = await publisher.hGet(key, targetPlayerId);
       if (!owner) return false;
+      if (await publisher.exists(SERVER_PREFIX + owner) === 0) {
+        await publisher.hDel(key, targetPlayerId);
+        return false;
+      }
       await publisher.publish(CHANNEL, JSON.stringify({
         kind: "relay", sourceServerId: serverId, targetServerId: owner,
         context, targetPlayerId, payload
@@ -126,6 +142,7 @@ export async function createRedisSignalingCluster(url, { serverId = randomUUID()
       closed = true;
       clearInterval(heartbeat);
       await publisher.del(serverKey);
+      joinedRooms.clear();
       await Promise.all([subscriber.quit(), publisher.quit()]);
       listeners.clear();
     }
