@@ -498,6 +498,7 @@ These are possible future milestones, not capabilities to assume are available t
 
 ## Documentation
 
+- [Implementation plan and production readiness checklist](./IMPLEMENTATION_PLAN.md)
 - [Technical specification](./SPECIFICATION.md)
 - [Current API](./docs/API.md)
 - [Network and trust boundaries](./docs/NETWORK-AND-TRUST.md)
