@@ -188,6 +188,7 @@ export class SignalingHub {
   }
 
   private async joinSerial(client: JoinedClient, input: Record<string, unknown>): Promise<void> {
+    if (this.closed || !this.clients.has(client)) return;
     if (client.context.playerId) {
       this.reject(client, "Socket has already joined a room.");
       return;
@@ -204,6 +205,7 @@ export class SignalingHub {
       this.reject(client, "Authentication failed.", 1008);
       return;
     }
+    if (this.closed || !this.clients.has(client)) return;
     if (!identity || !isId(identity.playerId)) {
       this.reject(client, "Authentication returned an invalid player identity.", 1008);
       return;
@@ -237,7 +239,11 @@ export class SignalingHub {
       this.reject(client, "Could not provision ICE server credentials.", 1011);
       return;
     }
-    if (!Array.isArray(iceServers)) {
+    if (this.closed || !this.clients.has(client)) return;
+    if (!Array.isArray(iceServers) || iceServers.some(server => !isRecord(server)
+      || !(typeof server.urls === "string" || (Array.isArray(server.urls) && server.urls.every(url => typeof url === "string")))
+      || (server.username !== undefined && typeof server.username !== "string")
+      || (server.credential !== undefined && typeof server.credential !== "string"))) {
       this.reject(client, "ICE server provider returned an invalid result.", 1011);
       return;
     }
