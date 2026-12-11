@@ -31,6 +31,7 @@ export interface SignalingClusterAdapter {
   send(context: SignalingJoinContext, targetPlayerId: string, payload: Record<string, unknown>): Promise<boolean>;
   publishPresence(context: SignalingJoinContext, event: "peer-joined" | "peer-left"): Promise<void>;
   subscribe(listener: (delivery: SignalingClusterDelivery) => void): () => void;
+  consumeRateLimit?(key: string, limit: number, windowMs: number): Promise<boolean>;
   close?(): Promise<void>;
 }
 export interface SignalingHubOptions {
