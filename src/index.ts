@@ -51,3 +51,23 @@ export type {
   ScoreEntry,
   ScoreboardEvents
 } from "./services/GameServices";
+
+export { SignalingHub } from "./server/SignalingHub";
+export type {
+  SignalingHubOptions,
+  SignalingHubEvents,
+  SignalingIdentity,
+  SignalingIceServer,
+  SignalingSocket,
+  SignalingJoinContext
+} from "./server/SignalingHub";
+export { AuthoritativeRoom } from "./server/AuthoritativeRoom";
+export type {
+  AuthoritativeOperationIdentity,
+  AuthoritativeRoomSnapshot,
+  AuthoritativeRoomStore,
+  AuthoritativeRoomContext,
+  AuthoritativeRoomOptions,
+  AuthoritativeRoomEvents,
+  AuthoritativeApplyResult
+} from "./server/AuthoritativeRoom";
