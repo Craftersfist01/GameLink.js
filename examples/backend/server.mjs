@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, createHash, timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
 import { pathToFileURL } from "node:url";
 import { resolve } from "node:path";
@@ -188,7 +188,7 @@ export function createBackendServer({ env = process.env, logger = console } = {}
 
   async function withAuthoritativeRoom(gameId, roomId, operation) {
     if (!roomStore) throw Object.assign(new Error("Authoritative API requires DATABASE_URL."), { statusCode: 503 });
-    const internalRoomId = JSON.stringify([gameId, roomId]);
+    const internalRoomId = createHash("sha256").update(JSON.stringify([gameId, roomId])).digest("hex");
     return roomStore.withRoomLock(internalRoomId, async transactionStore => {
       const rules = await getRulesModule();
       const definition = await rules.createRoomDefinition({ gameId, roomId });
@@ -290,8 +290,10 @@ export function createBackendServer({ env = process.env, logger = console } = {}
       sendJson(response, 405, { error: "Method not allowed." }, origin);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      const status = error?.statusCode ?? (/Version conflict/.test(message) ? 409 : /not authorized/i.test(message) ? 403 : 400);
-      sendJson(response, status, { error: status === 500 ? "Internal server error." : message }, origin);
+      const status = error?.statusCode ?? (/Version conflict/.test(message) ? 409
+        : /not authorized/i.test(message) ? 403
+        : error instanceof TypeError || error instanceof RangeError ? 400 : 500);
+      sendJson(response, status, { error: status >= 500 ? "Internal server error." : message }, origin);
     }
   }
 
@@ -375,6 +377,7 @@ export function createBackendServer({ env = process.env, logger = console } = {}
       closing = true;
       clearInterval(heartbeat);
       if (hub) await hub.close();
+      else if (cluster) await cluster.close();
       for (const ws of sockets) ws.terminate();
       await new Promise(resolveClose => wss.close(() => resolveClose()));
       if (server.listening) await new Promise((resolveClose, reject) =>
