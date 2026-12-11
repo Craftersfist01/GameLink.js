@@ -487,3 +487,33 @@ The optional `AuthoritativeRoomStore` provides `load(roomId)` and `save(snapshot
 
 Clients should submit operations to a server API authenticated by the application, then consume accepted versioned snapshots/events. Do not let a client choose its own trusted playerId. The current primitives do not yet provide a complete HTTP API, client-side signaling connector, operation-log delta endpoint, cross-instance room store, host migration or anti-cheat guarantee.
 
+
+
+## Authoritative HTTP client
+
+The optional `AuthoritativeClient` is a browser-compatible helper for the reference Node.js backend. It obtains a short-lived bearer token from an application callback and exposes versioned snapshots and idempotent operations:
+
+```ts
+import { AuthoritativeClient } from "@gamelink-js/core";
+
+const authority = new AuthoritativeClient<{ score: number }, { type: string; amount: number }>({
+  baseUrl: "https://api.example.com",
+  gameId: "space-arena",
+  roomId: "match-42",
+  getToken: () => authSession.getGameLinkToken()
+});
+
+const current = await authority.getSnapshot();
+const result = await authority.apply(
+  crypto.randomUUID(),
+  { type: "add-score", amount: 10 },
+  current.version
+);
+console.log(result.snapshot.state.score);
+```
+
+The client calls `GET /api/games/:gameId/rooms/:roomId/snapshot` and `POST /api/games/:gameId/rooms/:roomId/operations`. The POST body contains `operationId`, `action` and optional `expectedVersion`. A stale expected version raises `AuthoritativeClientError` with HTTP status 409. Authentication, authorization and game rules remain server responsibilities. The `getToken` callback must return a short-lived token issued by your trusted backend; never place the HMAC signing secret in a browser bundle.
+
+## Node.js hybrid backend
+
+See [the backend deployment guide](../examples/backend/README.md) for the runnable `ws` host, PostgreSQL snapshot store, Redis multi-instance signaling adapter, coturn REST credential configuration and HTTP endpoints. The PostgreSQL store holds an advisory transaction lock across the complete authoritative room operation so separate API instances serialize writes to the same room.
