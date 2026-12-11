@@ -81,11 +81,11 @@ export class AuthoritativeClient<TState = unknown, TAction = unknown> {
     let lastVersion = -1;
 
     const dispatchBlock = (rawBlock: string) => {
-      const block = rawBlock.replace(/\\r\\n/g, "\\n").replace(/\\r/g, "\\n");
-      const data = block.split("\\n")
+      const block = rawBlock.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+      const data = block.split("\n")
         .filter(line => line.startsWith("data:"))
         .map(line => line.slice(5).replace(/^ /, ""))
-        .join("\\n");
+        .join("\n");
       if (!data) return;
       let parsed: unknown;
       try { parsed = JSON.parse(data); }
@@ -105,7 +105,7 @@ export class AuthoritativeClient<TState = unknown, TAction = unknown> {
           buffer += decoder.decode(value, { stream: true });
         }
         let boundary: RegExpExecArray | null;
-        while ((boundary = /\\r\\n\\r\\n|\\n\\n|\\r\\r/.exec(buffer)) !== null) {
+        while ((boundary = /\r\n\r\n|\n\n|\r\r/.exec(buffer)) !== null) {
           const block = buffer.slice(0, boundary.index);
           buffer = buffer.slice(boundary.index + boundary[0].length);
           dispatchBlock(block);
