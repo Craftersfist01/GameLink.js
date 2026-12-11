@@ -69,7 +69,8 @@ describe("SignalingHub", () => {
     second.receive(signal("join", { gameId: "game", roomId: "room", token: "token-b" }));
     await flush();
 
-    expect(first.latest("joined")).toMatchObject({ playerId: "player-a", peers: ["player-b"], iceServers });
+    expect(first.latest("joined")).toMatchObject({ playerId: "player-a", peers: [], iceServers });
+    expect(first.latest("peer-joined")).toMatchObject({ playerId: "player-b" });
     expect(second.latest("joined")).toMatchObject({ playerId: "player-b", peers: ["player-a"] });
     expect(authenticate).toHaveBeenCalledTimes(2);
 
