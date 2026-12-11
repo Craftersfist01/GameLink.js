@@ -151,6 +151,34 @@ export function createBackendServer({ env = process.env, logger = console } = {}
   let hub;
   let rulesPromise;
   let initialization;
+  const snapshotSubscribers = new Map();
+  let unsubscribeClusterSnapshots;
+
+  function roomEventKey(gameId, roomId) {
+    return createHash("sha256").update(JSON.stringify([gameId, roomId])).digest("hex");
+  }
+
+  function writeSnapshotEvent(subscriber, snapshot) {
+    if (subscriber.closed || snapshot.version <= subscriber.lastVersion) return;
+    subscriber.lastVersion = snapshot.version;
+    subscriber.response.write("id: " + snapshot.version + "\nevent: snapshot\ndata: " + JSON.stringify(snapshot) + "\n\n");
+  }
+
+  function broadcastSnapshot(gameId, roomId, snapshot) {
+    const subscribers = snapshotSubscribers.get(roomEventKey(gameId, roomId)) ?? [];
+    for (const subscriber of subscribers) {
+      if (!subscriber.ready) subscriber.pending.push(snapshot);
+      else writeSnapshotEvent(subscriber, snapshot);
+    }
+  }
+
+  async function publishSnapshot(gameId, roomId, snapshot) {
+    broadcastSnapshot(gameId, roomId, snapshot);
+    if (cluster?.publishSnapshot) {
+      try { await cluster.publishSnapshot({ gameId, roomId, snapshot }); }
+      catch (error) { logger.error?.("[GameLink snapshot publish]", error); }
+    }
+  }
 
   async function initialize() {
     if (initialization) return initialization;
@@ -170,6 +198,13 @@ export function createBackendServer({ env = process.env, logger = console } = {}
         maxRooms: config.maxRooms,
         maxPlayersPerRoom: config.maxPlayersPerRoom
       });
+      if (cluster?.subscribe) {
+        unsubscribeClusterSnapshots = cluster.subscribe(event => {
+          if (event.kind === "snapshot" && event.gameId && event.roomId && event.snapshot) {
+            broadcastSnapshot(event.gameId, event.roomId, event.snapshot);
+          }
+        });
+      }
       hub.on("error", event => logger.error?.("[GameLink signaling]", event.error));
       hub.on("join", context => logger.info?.("[GameLink join]", context.gameId, context.roomId, context.playerId));
       hub.on("leave", context => logger.info?.("[GameLink leave]", context.gameId, context.roomId, context.playerId));
@@ -248,7 +283,7 @@ export function createBackendServer({ env = process.env, logger = console } = {}
       return;
     }
 
-    const match = /^\/api\/games\/([^/]+)\/rooms\/([^/]+)\/(snapshot|operations)$/.exec(request.url || "");
+    const match = /^\/api\/games\/([^/]+)\/rooms\/([^/]+)\/(snapshot|operations|events)$/.exec(request.url || "");
     if (!match) { sendJson(response, 404, { error: "Not found." }); return; }
     let gameId;
     let roomId;
@@ -279,6 +314,45 @@ export function createBackendServer({ env = process.env, logger = console } = {}
     }
 
     try {
+      if (match[3] === "events" && request.method === "GET") {
+        const key = roomEventKey(gameId, roomId);
+        const subscriber = { response, ready: false, pending: [], lastVersion: -1, closed: false };
+        const subscribers = snapshotSubscribers.get(key) ?? new Set();
+        if (subscribers.size >= 100) {
+          sendJson(response, 429, { error: "Too many snapshot subscribers for this room." }, origin);
+          return;
+        }
+        subscribers.add(subscriber);
+        snapshotSubscribers.set(key, subscribers);
+        let keepAlive;
+        const cleanup = () => {
+          if (subscriber.closed) return;
+          subscriber.closed = true;
+          if (keepAlive) clearInterval(keepAlive);
+          subscribers.delete(subscriber);
+          if (subscribers.size === 0) snapshotSubscribers.delete(key);
+        };
+        response.on("close", cleanup);
+        response.writeHead(200, {
+          "content-type": "text/event-stream; charset=utf-8",
+          "cache-control": "no-cache, no-transform",
+          connection: "keep-alive",
+          "x-accel-buffering": "no",
+          ...(origin ? { "access-control-allow-origin": origin, vary: "Origin" } : {})
+        });
+        response.write("retry: 2000\n\n");
+        keepAlive = setInterval(() => {
+          if (!subscriber.closed) response.write(": keep-alive\n\n");
+        }, 20_000);
+        keepAlive.unref?.();
+        const snapshot = await withAuthoritativeRoom(gameId, roomId, room => room.getSnapshot());
+        if (subscriber.closed) return;
+        writeSnapshotEvent(subscriber, snapshot);
+        subscriber.ready = true;
+        for (const pending of subscriber.pending) writeSnapshotEvent(subscriber, pending);
+        subscriber.pending.length = 0;
+        return;
+      }
       if (match[3] === "snapshot" && request.method === "GET") {
         const snapshot = await withAuthoritativeRoom(gameId, roomId, room => room.getSnapshot());
         sendJson(response, 200, snapshot, origin);
@@ -292,6 +366,7 @@ export function createBackendServer({ env = process.env, logger = console } = {}
         }
         const result = await withAuthoritativeRoom(gameId, roomId, room =>
           room.apply(identity.playerId, body.operationId, body.action, body.expectedVersion));
+        if (result.accepted && !result.duplicate) await publishSnapshot(gameId, roomId, result.snapshot);
         sendJson(response, 200, {
           accepted: result.accepted, duplicate: result.duplicate, snapshot: result.snapshot
         }, origin);
@@ -386,6 +461,11 @@ export function createBackendServer({ env = process.env, logger = console } = {}
       if (closing) return;
       closing = true;
       clearInterval(heartbeat);
+      unsubscribeClusterSnapshots?.();
+      for (const subscribers of snapshotSubscribers.values()) {
+        for (const subscriber of subscribers) subscriber.response.end();
+      }
+      snapshotSubscribers.clear();
       if (hub) await hub.close();
       else if (cluster) await cluster.close();
       for (const ws of sockets) ws.terminate();
