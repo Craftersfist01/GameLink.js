@@ -132,10 +132,10 @@ describe("SignalingHub", () => {
   });
 
   it("rejects oversized and malformed frames", async () => {
-    const hub = new SignalingHub({ authenticate: token => ({ playerId: token }), maxMessageBytes: 32 });
+    const hub = new SignalingHub({ authenticate: token => ({ playerId: token }), maxMessageBytes: 128 });
     const socket = new FakeSocket();
     hub.attach(socket);
-    socket.receive(signal("join", { gameId: "game", roomId: "room", token: "player" }));
+    socket.receive(signal("join", { gameId: "game", roomId: "room", token: "p".repeat(300) }));
     await flush();
     expect(socket.latest("error")?.error).toContain("size limit");
     hub.close();
