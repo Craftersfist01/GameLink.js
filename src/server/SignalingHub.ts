@@ -122,6 +122,7 @@ export class SignalingHub {
       try { client.socket.close(1001, "Signaling hub shutting down"); } catch { /* transport already closed */ }
     }
     this.rooms.clear();
+    await this.membershipQueue;
     this.unsubscribeCluster?.();
     await Promise.all([...this.clusterTasks]);
     await this.options.cluster?.close?.();
@@ -217,6 +218,7 @@ export class SignalingHub {
     room.clients.set(context.playerId, client);
     const peers = [...new Set([...room.clients.keys(), ...clusterPeers])].filter(id => id !== context.playerId);
     this.send(client, { type: "joined", gameId: context.gameId, roomId: context.roomId, playerId: context.playerId, peers, iceServers });
+    if (!this.clients.has(client)) return;
     const joined = { type: "peer-joined", gameId: context.gameId, roomId: context.roomId, playerId: context.playerId };
     this.broadcast(room, client, joined);
     if (this.options.cluster) {
