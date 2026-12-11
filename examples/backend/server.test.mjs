@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createHmac } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { WebSocket } from "ws";
-import { createBackendServer, verifyPlayerToken } from "./server.mjs";
+import { createBackendServer, createCoturnIceServers, verifyPlayerToken } from "./server.mjs";
 
 const secret = "test-secret-with-at-least-thirty-two-bytes";
 const origin = "http://localhost:3000";
@@ -13,14 +13,15 @@ function token(sub, exp = Math.floor(Date.now() / 1000) + 60) {
   return `${payload}.${signature}`;
 }
 
-async function start() {
+async function start(overrides = {}) {
   const app = createBackendServer({
     env: {
       GAMELINK_TOKEN_SECRET: secret,
       ALLOWED_ORIGINS: origin,
       HOST: "127.0.0.1",
       PORT: "0",
-      HEARTBEAT_INTERVAL_MS: "60000"
+      HEARTBEAT_INTERVAL_MS: "60000",
+      ...overrides
     },
     logger: { info() {}, error() {} }
   });
@@ -80,4 +81,63 @@ test("WebSocket upgrade rejects an unlisted origin", async t => {
   const socket = new WebSocket(url, { origin: "https://evil.example" });
   const error = await new Promise(resolve => socket.once("error", resolve));
   assert.ok(error);
+});
+
+
+test("coturn credentials follow the REST HMAC-SHA1 format and expire", () => {
+  const turnSecret = "coturn-shared-secret-with-32-bytes-minimum";
+  const [server] = createCoturnIceServers({
+    urls: ["turn:turn.example.test:3478", "turns:turn.example.test:5349"],
+    secret: turnSecret,
+    ttlSeconds: 300
+  }, "player-7", 1000);
+  assert.equal(server.username, "1300:player-7");
+  assert.equal(server.credential, createHmac("sha1", turnSecret).update(server.username).digest("base64"));
+  assert.deepEqual(server.urls, ["turn:turn.example.test:3478", "turns:turn.example.test:5349"]);
+});
+
+test("authoritative HTTP API persists actions and deduplicates operation IDs", {
+  skip: !process.env.TEST_DATABASE_URL
+}, async t => {
+  const { app, httpUrl } = await start({ DATABASE_URL: process.env.TEST_DATABASE_URL });
+  t.after(() => app.close());
+  const gameId = "api-test";
+  const roomId = randomUUID();
+  const auth = { authorization: `Bearer ${token("verified-player")}` };
+  const snapshotResponse = await fetch(`${httpUrl}/api/games/${gameId}/rooms/${roomId}/snapshot`, { headers: auth });
+  assert.equal(snapshotResponse.status, 200);
+  assert.equal((await snapshotResponse.json()).state.score, 0);
+
+  const operation = {
+    operationId: "score-once",
+    expectedVersion: 0,
+    action: { type: "add-score", amount: 5 }
+  };
+  const applied = await fetch(`${httpUrl}/api/games/${gameId}/rooms/${roomId}/operations`, {
+    method: "POST",
+    headers: { ...auth, "content-type": "application/json" },
+    body: JSON.stringify(operation)
+  });
+  assert.equal(applied.status, 200);
+  assert.equal((await applied.json()).snapshot.state.score, 5);
+
+  const replay = await fetch(`${httpUrl}/api/games/${gameId}/rooms/${roomId}/operations`, {
+    method: "POST",
+    headers: { ...auth, "content-type": "application/json" },
+    body: JSON.stringify({ ...operation, action: { type: "add-score", amount: 90 } })
+  });
+  assert.equal(replay.status, 200);
+  const replayBody = await replay.json();
+  assert.equal(replayBody.duplicate, true);
+  assert.equal(replayBody.snapshot.state.score, 5);
+
+  const conflict = await fetch(`${httpUrl}/api/games/${gameId}/rooms/${roomId}/operations`, {
+    method: "POST",
+    headers: { ...auth, "content-type": "application/json" },
+    body: JSON.stringify({ operationId: "stale-version", expectedVersion: 0, action: { type: "add-score", amount: 1 } })
+  });
+  assert.equal(conflict.status, 409);
+
+  const finalSnapshot = await fetch(`${httpUrl}/api/games/${gameId}/rooms/${roomId}/snapshot`, { headers: auth });
+  assert.equal((await finalSnapshot.json()).state.score, 5);
 });
