@@ -36,3 +36,18 @@ export { MeshCrdtSync } from "./network/MeshCrdtSync";
 export type { MeshCrdtSyncOptions, MeshCrdtSyncEvents, MeshCrdtSnapshot, MeshCrdtFrame } from "./network/MeshCrdtSync";
 
 export { PersistentMeshCrdtSync } from "./network/PersistentMeshCrdtSync";
+
+export { ChatService, TeamService, TurnManager, GameTimer, Scoreboard } from "./services/GameServices";
+export type {
+  ChatMessage,
+  ChatServiceOptions,
+  ChatServiceEvents,
+  Team,
+  TeamServiceEvents,
+  TurnState,
+  TurnManagerEvents,
+  GameTimerSnapshot,
+  GameTimerEvents,
+  ScoreEntry,
+  ScoreboardEvents
+} from "./services/GameServices";
