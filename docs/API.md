@@ -327,6 +327,88 @@ room.close();
 
 The supplied remote player ID is an application-level claim, not cryptographic authentication. Room membership, invitation codes, presence discovery and host migration are not implemented. `StateSync` provides a separate one-peer key/value synchronization primitive. The reconnect manager automates retries around an application-provided signaling callback; it does not supply signaling infrastructure.
 
+## Game services
+
+The game services are framework-independent helpers. They do not create a game loop or impose game rules.
+
+### Room chat
+
+```ts
+import { ChatService } from "./src";
+
+const chat = new ChatService(room, { maxMessages: 200, maxTextLength: 2000 });
+chat.on("message", ({ message, source }) => renderChatLine(message.playerId, message.text, source));
+chat.on("error", ({ playerId, error }) => console.error(playerId, error));
+chat.send("Ready?");
+chat.close();
+```
+
+Chat messages are sent over the Room reliable channel, retained in a bounded in-memory history and deduplicated by message ID. Incoming payloads are validated and sender IDs must match the Room peer identity. Message text is plain text: render it as text, never inject it as HTML. Chat history is not persisted. A successful local send means it was queued for Room broadcast; inspect error events for per-peer send failures.
+
+### Teams
+
+```ts
+import { TeamService } from "./src";
+
+const teams = new TeamService();
+teams.createTeam("red", "Red");
+teams.createTeam("blue", "Blue");
+teams.assignPlayer("player-1", "red");
+teams.renameTeam("red", "Red Team");
+const team = teams.getTeamForPlayer("player-1");
+teams.removePlayer("player-1");
+teams.close();
+```
+
+Each player can belong to at most one team. The service is local-only; use your application authority to distribute and validate team changes.
+
+### Turns and rounds
+
+```ts
+import { TurnManager } from "./src";
+
+const turns = new TurnManager();
+turns.on("turn", ({ playerId, round }) => console.log(playerId, round));
+turns.start(["player-1", "player-2"]);
+turns.next();
+const state = turns.snapshot();
+turns.stop();
+turns.close();
+```
+
+Turn order follows the supplied player array. The round increments after the final player. This class does not enforce whose turn it is or authorize calls to next(); the game or its trusted host must do that.
+
+### Timer
+
+```ts
+import { GameTimer } from "./src";
+
+const timer = new GameTimer();
+ timer.on("finish", () => console.log("Time is up"));
+timer.start(60_000);
+timer.pause();
+timer.resume();
+timer.reset();
+timer.close();
+```
+
+Durations are positive safe-integer milliseconds. The timer is one-shot and emits lifecycle events. It uses wall-clock elapsed time; background-tab suspension can delay the finish callback. Read remainingMs or state after resuming. It is not a synchronized network clock.
+
+### Scoreboard
+
+```ts
+import { Scoreboard } from "./src";
+
+const scores = new Scoreboard();
+scores.add("player-1", 10);
+scores.set("player-2", 12);
+console.log(scores.getRanking());
+scores.reset();
+scores.close();
+```
+
+Scores are safe integers and may be negative. Rankings sort by score descending, then player ID ascending for deterministic ties. The scoreboard is local-only; competitive scores require server-side validation.
+
 ## Browser pairing example
 
 Run the two-device example from the repository root:

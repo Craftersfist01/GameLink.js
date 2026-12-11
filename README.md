@@ -2,7 +2,7 @@
 
 **A modular, framework-agnostic SDK for browser games.**
 
-GameLink.js provides a consistent foundation for local persistence and browser-game networking. Its current implementation focuses on typed lifecycle events, local storage, WebRTC peer connections, host-side room management and a browser-based QR pairing demo.
+GameLink.js provides a consistent foundation for local persistence, browser-game networking and reusable game services. Its implementation includes typed lifecycle events, local storage, WebRTC peer connections, host-side room management, CRDT synchronization and core game-service helpers.
 
 > **Development status:** The core features described below are implemented and covered by the repository's current checks. The project is still under active development and is not yet a production-ready multiplayer platform. See [Planned work](#planned-work) for functionality that is not implemented yet.
 
@@ -94,6 +94,40 @@ The wrapper loads the game/room-scoped snapshot before exposing the CRDT API and
 - Host-side `Room` container for already-negotiated peers.
 - Attach and remove peers, send direct messages and broadcast messages.
 - Peer cleanup and room lifecycle handling.
+
+### Game services
+
+- ChatService: bounded reliable room chat with duplicate filtering and plain-text messages.
+- TeamService: local team creation, renaming and unique player assignment.
+- TurnManager: deterministic round and turn order helpers.
+- GameTimer: pausable one-shot timer with lifecycle events.
+- Scoreboard: local integer scores and deterministic ranking.
+
+```ts
+import { ChatService, GameTimer, Scoreboard, TeamService, TurnManager } from "./src";
+
+const chat = new ChatService(room);
+chat.on("message", ({ message }) => console.log(message.playerId, message.text));
+chat.send("Ready?");
+
+const teams = new TeamService();
+teams.createTeam("blue", "Blue Team");
+teams.assignPlayer("player-a", "blue");
+
+const turns = new TurnManager();
+turns.start(["player-a", "player-b"]);
+turns.next();
+
+const timer = new GameTimer();
+timer.start(60_000);
+timer.pause();
+
+const scores = new Scoreboard();
+scores.add("player-a", 10);
+console.log(scores.getRanking());
+```
+
+Chat uses the Room reliable channel. Team, turn and score helpers are local state utilities; applications must replicate and authorize those changes through an appropriate authority. The timer measures elapsed wall-clock time and may have delayed callbacks when a browser tab is suspended. Close services when the game session ends.
 
 ### Browser demo
 - QR-based manual offer/answer exchange between two devices.
@@ -372,6 +406,7 @@ The following items are **not implemented as complete features** in the current 
 - Room discovery, invitations, matchmaking, lobby and player presence.
 - Hosted signaling infrastructure and deployment-specific signaling protocol.
 - Automatic replica stability tracking and authoritative server synchronization.
+- Network-authoritative team, turn and score synchronization; current helpers are local utilities.
 - Production signaling service and TURN deployment.
 - Cryptographic peer authentication.
 - Broader real-device and cross-browser validation, including restrictive NAT environments.

@@ -43,12 +43,14 @@ Repository: https://github.com/Craftersfist01/GameLink.js
 - Database-backed, game/room-scoped CRDT snapshot persistence with load-before-use, queued writes and explicit flush.
 - Peer readiness signal when both reliable and unreliable data channels are open.
 - QR-based manual offer/answer browser demo.
+- Game services: bounded reliable Room chat, local team roster, deterministic turn manager, pausable one-shot timer and local scoreboard/ranking helpers.
 - Unit tests for local storage, lifecycle, signaling/message protocol, peer delivery and room behavior.
 
 ## Not implemented or not yet production-verified
 
 - Hosted production signaling infrastructure and deployment-specific signaling protocol; reconnect retries are implemented but require an application-provided signaling callback.
 - Room discovery/invitations/lobby and player presence; current Room only coordinates already-negotiated peer connections.
+- Network-authoritative replication and persistence for team, turn, timer and score state; current helpers are local utilities, while ChatService uses Room reliable broadcast.
 - Replica membership/stability tracking for automatic tombstone compaction and authoritative server synchronization.
 - IndexedDB browser integration tests and broader upgrade/migration fixtures.
 - Production signaling server, TURN deployment and authoritative backend.

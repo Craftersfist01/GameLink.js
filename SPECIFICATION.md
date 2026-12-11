@@ -44,8 +44,8 @@ The SDK must not own the game's rendering, physics, rules or UI.
 - Offline operation queue and operation log.
 - Snapshot and delta synchronization.
 - Transactions and conflict policies.
-- Lobby, ready state, teams and chat.
-- Timers, turn manager, score helpers and inventory helpers.
+- Lobby, ready state and player presence.
+- Network-authoritative team/turn/score replication and inventory helpers.
 - Debug panel hooks, network metrics and simulated packet loss/latency.
 - Plugin/module registry and capability negotiation.
 
@@ -205,6 +205,10 @@ Target operations:
 - Optional adapters behind a stable interface.
 
 Remote adapters must be separate packages or optional modules. Credentials and authorization belong to the application/backend, not a public SDK key.
+
+### Implemented game services
+
+The current service helpers include Room-backed bounded plain-text chat, local team management, deterministic round/turn order, a pausable one-shot wall-clock timer and local integer score/ranking utilities. These helpers do not define game rules or synchronize team/turn/score state. The application must enforce authority and persistence. Chat history is in-memory and bounded.
 
 ### Implemented CRDT synchronization details
 
