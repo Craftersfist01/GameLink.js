@@ -173,7 +173,8 @@ export class AuthoritativeRoom<TState, TAction> {
       throw new RangeError("expectedVersion must be a non-negative safe integer.");
     }
 
-    const task = this.queue.then(() => this.applySerial(playerId, operationId, action, expectedVersion));
+    const safeAction = cloneJson(action);
+    const task = this.queue.then(() => this.applySerial(playerId, operationId, safeAction, expectedVersion));
     this.queue = task.then(() => undefined, () => undefined);
     return task;
   }
