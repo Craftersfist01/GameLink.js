@@ -70,6 +70,20 @@ This compresses eligible remove-tags into actor sequence ranges. Those ranges st
 
 Security is application-configured. `requireSignatures` should be enabled with cryptographic `signPayload` and `verifyPayload` implementations and trusted public-key distribution. Signatures authenticate the original frame; they do not encrypt it or make an untrusted game host authoritative. Without signature verification and peer authorization, connected peers must be treated as untrusted.
 
+### Authoritative live subscriptions
+
+The reference backend exposes an authenticated Server-Sent Events endpoint at `/api/games/:gameId/rooms/:roomId/events`. It sends the current snapshot on connect and pushes each newly committed authoritative snapshot. With Redis configured, updates are fanned out to subscribers connected to other backend instances. The stream is notification transport, not durable history: clients recover after reconnect from the fresh snapshot. `AuthoritativeClient.subscribe()` uses authenticated fetch streaming, reconnects with bounded exponential backoff and ignores duplicate or older versions.
+
+```ts
+const stop = authority.subscribe(snapshot => {
+  gameState = snapshot.state;
+  render();
+});
+stop(); // Dispose when leaving the room.
+```
+
+SSE is unidirectional; actions continue through the authenticated, version-checked HTTP operations endpoint. Configure reverse proxies to disable buffering for this route and allow long-lived HTTP responses. The backend closes active streams during graceful shutdown; clients reconnect and receive a fresh snapshot.
+
 ### Durable multi-peer CRDT state
 
 Use `PersistentMeshCrdtSync` when CRDT state must survive a page reload:
