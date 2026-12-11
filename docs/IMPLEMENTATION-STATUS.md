@@ -9,7 +9,7 @@ This document distinguishes implemented SDK/reference-backend capabilities from 
 - Reconnect manager for application-supplied signaling callbacks.
 - State-based G-Counter and OR-Set CRDTs, mesh gossip, optional frame signing/peer authorization, bounded state and relay paths.
 - IndexedDB-backed CRDT snapshot persistence.
-- Leased replica membership, session fencing, full-snapshot synchronization gates, acknowledgement vectors and stable-vector calculation through `ReplicaStabilityTracker`.
+- Leased replica membership, session fencing, full-snapshot synchronization gates, acknowledgement vectors and stable-vector calculation through `ReplicaStabilityTracker`, with a PostgreSQL adapter that serializes cross-process updates under advisory locks.
 - `MeshCrdtSync.compactStableSets()` to gate OR-Set tombstone compaction on the minimum watermark of all live synchronized replicas.
 - Typed game services (chat, teams, turn manager, timer and scoreboard).
 - Reference Node.js signaling backend, HMAC player-token verification, origin controls, connection/message/API limits, optional coturn REST credentials and health endpoint.
