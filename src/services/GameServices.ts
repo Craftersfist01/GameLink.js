@@ -392,7 +392,6 @@ export interface GameTimerEvents {
   start: GameTimerSnapshot;
   pause: GameTimerSnapshot;
   resume: GameTimerSnapshot;
-  tick: GameTimerSnapshot;
   finish: GameTimerSnapshot;
   reset: GameTimerSnapshot;
 }
@@ -439,8 +438,15 @@ export class GameTimer {
     this.assertOpen();
     if (this.status !== "running") return this.snapshot();
     this.remaining = this.remainingMs;
-    this.status = "paused";
     this.clearTimeout();
+    if (this.remaining <= 0) {
+      this.remaining = 0;
+      this.status = "finished";
+      const finished = this.snapshot();
+      this.events.emit("finish", finished);
+      return finished;
+    }
+    this.status = "paused";
     const state = this.snapshot();
     this.events.emit("pause", state);
     return state;
@@ -492,12 +498,18 @@ export class GameTimer {
   private scheduleFinish(delay: number): void {
     this.timeout = setTimeout(() => {
       if (this.closed || this.status !== "running") return;
+      const remaining = this.remainingMs;
+      if (remaining > 0) {
+        this.remaining = remaining;
+        this.startedAt = Date.now();
+        this.scheduleFinish(remaining);
+        return;
+      }
       this.remaining = 0;
       this.status = "finished";
       this.timeout = undefined;
-      this.events.emit("tick", this.snapshot());
       this.events.emit("finish", this.snapshot());
-    }, delay);
+    }, Math.min(delay, 2_147_483_647));
   }
 
   private clearTimeout(): void {
