@@ -56,6 +56,7 @@ Endpoints require `Authorization: Bearer <GameLink token>`:
 
 - `GET /api/games/:gameId/rooms/:roomId/snapshot` — returns the current versioned snapshot.
 - `POST /api/games/:gameId/rooms/:roomId/operations` — accepts JSON `{ "operationId": "...", "expectedVersion": 0, "action": { ... } }`.
+- `GET /api/games/:gameId/rooms/:roomId/events` — authenticated Server-Sent Events stream. Sends an initial snapshot and newer versioned snapshots after accepted operations. The stream is room-scoped and limited to 100 subscribers per process.
 
 The response includes the accepted/duplicate flag and the new snapshot. Reusing the same operation ID for the same authenticated player is idempotent within the retained operation window. Stale `expectedVersion` values return HTTP 409; rejected actions return HTTP 403.
 
@@ -79,4 +80,4 @@ Use a Redis deployment with authentication, network isolation, persistence/avail
 - Configure proxy forwarding and trusted client IP handling deliberately. This sample uses the direct TCP peer address and does not trust `X-Forwarded-For`.
 - Restrict database and Redis network access; use least-privilege credentials and rotate secrets.
 - Add monitoring, backups, alerting, capacity planning and real device/NAT tests.
-- The example is not a managed service and does not provide matchmaking, lobby discovery, a client push subscription for state changes, or anti-cheat guarantees.
+- The example is not a managed service and does not provide matchmaking, lobby discovery or anti-cheat guarantees. Snapshot events are ephemeral notifications: clients should reconnect and fetch a fresh snapshot after disconnecting. Redis Pub/Sub distributes live events between active instances but is not a durable event log.

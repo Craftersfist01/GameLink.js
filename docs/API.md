@@ -512,7 +512,7 @@ const result = await authority.apply(
 console.log(result.snapshot.state.score);
 ```
 
-The client calls `GET /api/games/:gameId/rooms/:roomId/snapshot` and `POST /api/games/:gameId/rooms/:roomId/operations`. The POST body contains `operationId`, `action` and optional `expectedVersion`. A stale expected version raises `AuthoritativeClientError` with HTTP status 409. Authentication, authorization and game rules remain server responsibilities. The `getToken` callback must return a short-lived token issued by your trusted backend; never place the HMAC signing secret in a browser bundle.
+The client calls `GET /api/games/:gameId/rooms/:roomId/snapshot` and `POST /api/games/:gameId/rooms/:roomId/operations`. The POST body contains `operationId`, `action` and optional `expectedVersion`. A stale expected version raises `AuthoritativeClientError` with HTTP status 409. `subscribe(listener, { signal })` opens the authenticated Server-Sent Events endpoint and invokes the listener for the initial snapshot and each newer accepted version. Abort the supplied signal to stop the stream. After reconnecting, fetch a fresh snapshot; event streams are notifications, not durable logs. Authentication, authorization and game rules remain server responsibilities. The `getToken` callback must return a short-lived token issued by your trusted backend; never place the HMAC signing secret in a browser bundle.
 
 ## Node.js hybrid backend
 

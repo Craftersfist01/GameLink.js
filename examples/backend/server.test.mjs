@@ -29,6 +29,27 @@ async function start(overrides = {}) {
   return { app, url: `ws://127.0.0.1:${address.port}/signaling`, httpUrl: `http://127.0.0.1:${address.port}` };
 }
 
+function createSseReader(body) {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  return async function nextEvent() {
+    while (true) {
+      const boundary = buffer.indexOf("\n\n");
+      if (boundary !== -1) {
+        const block = buffer.slice(0, boundary);
+        buffer = buffer.slice(boundary + 2);
+        const data = block.split("\n").find(line => line.startsWith("data:"));
+        if (data) return JSON.parse(data.slice(5).trim());
+        continue;
+      }
+      const { value, done } = await reader.read();
+      if (done) throw new Error("Snapshot event stream ended unexpectedly.");
+      buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
+    }
+  };
+}
+
 function nextMessage(socket) {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error("Timed out waiting for WebSocket message.")), 1500);
@@ -138,8 +159,29 @@ test("authoritative HTTP API persists actions and deduplicates operation IDs", {
   });
   assert.equal(conflict.status, 409);
 
+  const controller = new AbortController();
+  const events = await fetch(`${httpUrl}/api/games/${gameId}/rooms/${roomId}/events`, {
+    headers: { ...auth, accept: "text/event-stream" }, signal: controller.signal
+  });
+  assert.equal(events.status, 200);
+  assert.match(events.headers.get("content-type"), /text\\/event-stream/);
+  const nextEvent = createSseReader(events.body);
+  const initialEvent = await nextEvent();
+  assert.equal(initialEvent.version, 1);
+
+  const liveUpdate = await fetch(`${httpUrl}/api/games/${gameId}/rooms/${roomId}/operations`, {
+    method: "POST",
+    headers: { ...auth, "content-type": "application/json" },
+    body: JSON.stringify({ operationId: "live-update", expectedVersion: 1, action: { type: "add-score", amount: 2 } })
+  });
+  assert.equal(liveUpdate.status, 200);
+  const pushedEvent = await nextEvent();
+  assert.equal(pushedEvent.version, 2);
+  assert.equal(pushedEvent.state.score, 7);
+  controller.abort();
+
   const finalSnapshot = await fetch(`${httpUrl}/api/games/${gameId}/rooms/${roomId}/snapshot`, { headers: auth });
-  assert.equal((await finalSnapshot.json()).state.score, 5);
+  assert.equal((await finalSnapshot.json()).state.score, 7);
 });
 
 
