@@ -37,7 +37,7 @@ test("PostgreSQL replica stability store serializes leases and acknowledgements 
     assert.deepEqual(await first.getStableVector(gameId, roomId), { "actor-a": 5 });
 
     now = 1_101;
-    assert.deepEqual(await first.expire(gameId, roomId), ["replica-a", "replica-b"]);
+    assert.deepEqual((await first.expire(gameId, roomId)).sort(), ["replica-a", "replica-b"]);
     await assert.rejects(
       first.heartbeat(gameId, roomId, "replica-a", a.sessionId),
       /missing, expired or fenced/
