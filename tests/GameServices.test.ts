@@ -64,10 +64,13 @@ describe("ChatService", () => {
 describe("TeamService", () => {
   it("keeps each player in at most one team and returns defensive copies", () => {
     const teams = new TeamService();
+    const changes = vi.fn();
+    teams.on("change", changes);
     teams.createTeam("red", "Red");
     teams.createTeam("blue", "Blue");
     teams.assignPlayer("p1", "red");
     teams.assignPlayer("p1", "blue");
+    expect(changes).toHaveBeenCalled();
     expect(teams.getTeamForPlayer("p1")?.id).toBe("blue");
 
     const snapshot = teams.getAll();
@@ -83,7 +86,10 @@ describe("TeamService", () => {
 describe("TurnManager", () => {
   it("advances turns and rounds in deterministic order", () => {
     const turns = new TurnManager();
+    const turnEvent = vi.fn();
+    turns.on("turn", turnEvent);
     turns.start(["p1", "p2"]);
+    expect(turnEvent).toHaveBeenCalledWith({ playerId: "p1", round: 1 });
     expect(turns.snapshot()).toMatchObject({ currentPlayerId: "p1", round: 1, active: true });
     turns.next();
     expect(turns.snapshot()).toMatchObject({ currentPlayerId: "p2", round: 1 });
@@ -140,7 +146,10 @@ describe("GameTimer", () => {
 describe("Scoreboard", () => {
   it("ranks scores descending and breaks ties by player ID", () => {
     const scores = new Scoreboard();
+    const changes = vi.fn();
+    scores.on("change", changes);
     scores.set("b", 10);
+    expect(changes).toHaveBeenCalled();
     scores.set("a", 10);
     scores.add("c", 15);
     expect(scores.getRanking()).toEqual([
