@@ -143,6 +143,38 @@ test("authoritative HTTP API persists actions and deduplicates operation IDs", {
 });
 
 
+
+test("authoritative live SSE sends the initial snapshot and committed updates", {
+  skip: !process.env.TEST_DATABASE_URL
+}, async t => {
+  const { app, httpUrl } = await start({ DATABASE_URL: process.env.TEST_DATABASE_URL });
+  t.after(() => app.close());
+  const gameId = "live-api-test";
+  const roomId = randomUUID();
+  const auth = { authorization: `Bearer ${token("verified-player")}` };
+  const controller = new AbortController();
+  t.after(() => controller.abort());
+  const stream = await fetch(`${httpUrl}/api/games/${gameId}/rooms/${roomId}/events`, {
+    headers: { ...auth, accept: "text/event-stream" }, signal: controller.signal
+  });
+  assert.equal(stream.status, 200);
+  assert.match(stream.headers.get("content-type") || "", /text\\/event-stream/);
+  const reader = stream.body.getReader();
+  const decoder = new TextDecoder();
+  const first = await reader.read();
+  assert.match(decoder.decode(first.value), /"version":0/);
+
+  const applied = await fetch(`${httpUrl}/api/games/${gameId}/rooms/${roomId}/operations`, {
+    method: "POST",
+    headers: { ...auth, "content-type": "application/json" },
+    body: JSON.stringify({ operationId: "live-score-1", action: { type: "add-score", amount: 8 } })
+  });
+  assert.equal(applied.status, 200);
+  const update = await reader.read();
+  assert.match(decoder.decode(update.value), /"version":1/);
+  await reader.cancel();
+});
+
 test("PostgreSQL advisory locks serialize operations across backend instances", {
   skip: !process.env.TEST_DATABASE_URL
 }, async t => {
