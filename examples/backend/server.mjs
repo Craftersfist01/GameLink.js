@@ -30,6 +30,7 @@ function readConfig(env) {
   if (!Number.isSafeInteger(port) || port < 0 || port > 65535) throw new TypeError("PORT must be an integer from 0 to 65535.");
   const turnUrls = (env.TURN_URLS ?? "").split(",").map(value => value.trim()).filter(Boolean);
   const turnSecret = env.TURN_SHARED_SECRET ?? "";
+  if (turnUrls.some(url => !/^turns?:/i.test(url))) throw new Error("TURN_URLS entries must use turn: or turns: schemes.");
   if (turnUrls.length > 0 && Buffer.byteLength(turnSecret, "utf8") < 32) {
     throw new Error("TURN_SHARED_SECRET must contain at least 32 bytes when TURN_URLS is configured.");
   }
