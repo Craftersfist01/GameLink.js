@@ -129,6 +129,34 @@ console.log(scores.getRanking());
 
 Chat uses the Room reliable channel. Team, turn and score helpers are local state utilities; applications must replicate and authorize those changes through an appropriate authority. The timer measures elapsed wall-clock time and may have delayed callbacks when a browser tab is suspended. Close services when the game session ends.
 
+### Hybrid backend primitives
+
+- `SignalingHub`: authenticated room admission and WebRTC offer/answer/ICE relay over an injected WebSocket-like transport.
+- Optional server-side ICE server provider for STUN/TURN configuration and short-lived TURN credentials.
+- `AuthoritativeRoom`: serialized state transitions, per-action authorization, optimistic version checks, bounded idempotency and optional durable snapshots.
+
+```ts
+import { AuthoritativeRoom, SignalingHub } from "./src";
+
+const signaling = new SignalingHub({
+  authenticate: token => verifySessionToken(token),
+  getIceServers: context => issueShortLivedTurnCredentials(context)
+});
+
+const match = await AuthoritativeRoom.open(
+  "match-42",
+  { score: 0 },
+  {
+    authorize: (playerId, action, state) => canScore(playerId, action, state),
+    reduce: (state, action) => ({ score: state.score + action.points }),
+    store: durableRoomStore
+  }
+);
+const result = await match.apply(playerIdFromVerifiedSession, operationId, { points: 10 }, expectedVersion);
+```
+
+The signaling hub is transport-neutral; it is not a complete hosted WebSocket server. The host must provide TLS, origin policy, connection/rate limits, authentication, deployment and (for multiple server instances) shared room routing. TURN credentials are supplied by your server callback; keep the TURN shared secret server-side and issue short-lived credentials. The authoritative room requires application-specific authorization and reducer logic. Use an atomic durable store for production; the in-memory mode is not crash durable.
+
 ### Browser demo
 - QR-based manual offer/answer exchange between two devices.
 - Camera scanning and QR generation in the example application.
@@ -404,10 +432,10 @@ The SDK provides optional signing and verification hooks for relayed CRDT frames
 The following items are **not implemented as complete features** in the current version:
 
 - Room discovery, invitations, matchmaking, lobby and player presence.
-- Hosted signaling infrastructure and deployment-specific signaling protocol.
-- Automatic replica stability tracking and authoritative server synchronization.
+- Production deployment of the transport-neutral signaling hub, including WebSocket adapter, origin policy, rate limiting and multi-instance routing.
+- Automatic replica stability tracking and wiring authoritative room snapshots/operations into a production database and client protocol.
 - Network-authoritative team, turn and score synchronization; current helpers are local utilities.
-- Production signaling service and TURN deployment.
+- TURN deployment, credential issuer and operational monitoring.
 - Cryptographic peer authentication.
 - Broader real-device and cross-browser validation, including restrictive NAT environments.
 - IndexedDB browser integration tests and broader upgrade/migration fixtures.
