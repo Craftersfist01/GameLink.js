@@ -170,6 +170,11 @@ export class TeamService {
   private readonly teams = new Map<string, Team>();
   private closed = false;
 
+  on<K extends keyof TeamServiceEvents>(event: K, listener: (payload: TeamServiceEvents[K]) => void): () => void {
+    return this.events.on(event, listener);
+  }
+
+
   createTeam(id: string, name: string): Team {
     this.assertOpen();
     this.validateId(id);
@@ -298,6 +303,11 @@ export class TurnManager {
   private active = false;
   private closed = false;
 
+  on<K extends keyof TurnManagerEvents>(event: K, listener: (payload: TurnManagerEvents[K]) => void): () => void {
+    return this.events.on(event, listener);
+  }
+
+
   start(playerIds: string[]): TurnState {
     this.assertOpen();
     this.validatePlayers(playerIds);
@@ -408,6 +418,11 @@ export class GameTimer {
   private status: GameTimerSnapshot["status"] = "idle";
   private timeout: ReturnType<typeof setTimeout> | undefined;
   private closed = false;
+
+  on<K extends keyof GameTimerEvents>(event: K, listener: (payload: GameTimerEvents[K]) => void): () => void {
+    return this.events.on(event, listener);
+  }
+
 
   get remainingMs(): number {
     if (this.status !== "running") return this.remaining;
@@ -536,6 +551,11 @@ export class Scoreboard {
   readonly events = new EventEmitter<ScoreboardEvents>();
   private readonly scores = new Map<string, number>();
   private closed = false;
+
+  on<K extends keyof ScoreboardEvents>(event: K, listener: (payload: ScoreboardEvents[K]) => void): () => void {
+    return this.events.on(event, listener);
+  }
+
 
   set(playerId: string, score: number): number {
     this.assertOpen();
