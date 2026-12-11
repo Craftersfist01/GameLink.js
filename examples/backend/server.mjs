@@ -1,5 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
+import { pathToFileURL } from "node:url";
+import "dotenv/config";
 import { SignalingHub } from "../../dist/gamelink.js";
 import { WebSocketServer, WebSocket } from "ws";
 
@@ -28,11 +30,13 @@ function readConfig(env) {
       throw new Error(`Allowed origins must be exact HTTP(S) origins: ${origin}`);
     }
   }
+  const port = env.PORT === undefined || env.PORT === "" ? 8787 : Number(env.PORT);
+  if (!Number.isSafeInteger(port) || port < 0 || port > 65535) throw new TypeError("PORT must be an integer from 0 to 65535.");
   return {
     secret,
     allowedOrigins: new Set(allowedOrigins),
     host: env.HOST || "127.0.0.1",
-    port: positiveInteger(env.PORT, 8787, "PORT"),
+    port,
     maxConnections: positiveInteger(env.MAX_CONNECTIONS, 1000, "MAX_CONNECTIONS"),
     maxConnectionsPerIp: positiveInteger(env.MAX_CONNECTIONS_PER_IP, 20, "MAX_CONNECTIONS_PER_IP"),
     maxMessageBytes: positiveInteger(env.MAX_MESSAGE_BYTES, 64 * 1024, "MAX_MESSAGE_BYTES"),
@@ -158,10 +162,10 @@ export function createBackendServer({ env = process.env, logger = console } = {}
     wss.handleUpgrade(request, socket, head, ws => {
       sockets.add(ws);
       socketsPerIp.set(ip, ipCount + 1);
-      let alive = true;
+      ws.__gamelinkAlive = true;
       let windowStartedAt = Date.now();
       let messagesInWindow = 0;
-      ws.on("pong", () => { alive = true; });
+      ws.on("pong", () => { ws.__gamelinkAlive = true; });
       ws.on("message", () => {
         const now = Date.now();
         if (now - windowStartedAt >= config.messageRateWindowMs) {
@@ -226,7 +230,7 @@ export function createBackendServer({ env = process.env, logger = console } = {}
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const app = createBackendServer();
   const address = await app.listen();
   console.info(`GameLink backend listening on http://${address.address}:${address.port}`);
