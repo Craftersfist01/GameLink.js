@@ -28,7 +28,9 @@
     "dev": "tsup --watch",
     "dev:demo": "vite --config examples/pairing-demo/vite.config.ts --host 0.0.0.0",
     "build:demo": "vite build --config examples/pairing-demo/vite.config.ts",
-    "typecheck:demo": "tsc --noEmit -p examples/pairing-demo/tsconfig.json"
+    "typecheck:demo": "tsc --noEmit -p examples/pairing-demo/tsconfig.json",
+    "start:backend": "npm run build && node examples/backend/server.mjs",
+    "test:backend": "node --test examples/backend/server.test.mjs"
   },
   "devDependencies": {
     "tsup": "^8.3.5",
@@ -44,5 +46,9 @@
   },
   "overrides": {
     "esbuild": "0.28.2"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.7",
+    "ws": "^8.18.3"
   }
 }
