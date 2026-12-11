@@ -216,7 +216,7 @@ The current service helpers include Room-backed bounded plain-text chat, local t
 
 `AuthoritativeRoom` serializes actions, runs an application authorization callback and reducer, supports optimistic expected-version checks, emits versioned snapshots and keeps a bounded idempotency ledger in persisted snapshots. Its optional store must atomically save complete snapshots before state is committed in memory.
 
-These are backend building blocks, not a hosted service. The application still supplies WebSocket/HTTP hosting, TLS, origin and rate limiting, token lifecycle, TURN credential issuance, durable database implementation, cross-instance room routing, game-specific rules and the client operation/snapshot API. Never ship TURN shared secrets to browsers or trust client-supplied player IDs.
+A runnable single-instance Node.js host is included at `examples/backend`. It adapts the hub to `ws`, verifies expiring HMAC-SHA256 player tokens, enforces a strict Origin allowlist, global/per-IP connection caps, frame-size and per-connection message-rate limits, ping/pong liveness and graceful shutdown, and exposes a health endpoint. This is a reference deployment, not a managed service. Production still requires TLS/WSS ingress, trusted token issuance, TURN credential provisioning, a durable database implementation, cross-instance room routing, distributed rate limiting, game-specific rules and the client operation/snapshot API. Never ship TURN shared secrets to browsers or trust client-supplied player IDs.
 
 ### Implemented CRDT synchronization details
 
