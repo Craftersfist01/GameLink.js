@@ -15,7 +15,9 @@ export function createRoomDefinition({ gameId, roomId }) {
         && action.amount <= 100;
     },
     reduce(state, action) {
-      return { ...state, score: state.score + action.amount };
+      const score = state.score + action.amount;
+      if (!Number.isSafeInteger(score)) throw new RangeError("Score is outside the safe integer range.");
+      return { ...state, score };
     }
   };
 }
