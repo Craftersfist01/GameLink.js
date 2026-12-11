@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { EventEmitter } from "../src/core/EventEmitter";
 import { GCounter, ORSet } from "../src/network/Crdt";
 import { MeshCrdtSync } from "../src/network/MeshCrdtSync";
+import { ReplicaStabilityTracker } from "../src/network/ReplicaStabilityTracker";
 import type { RoomEvents, RoomOptions } from "../src/network/Room";
 import type { MessageEnvelope } from "../src/network/protocol";
 
@@ -161,6 +162,31 @@ describe("ORSet", () => {
 });
 
 describe("MeshCrdtSync", () => {
+  it("compacts OR-Set tombstones only after every live replica is synchronized", () => {
+    const local = room("player-a");
+    const sync = new MeshCrdtSync(local, { replicaId: "replica-a" });
+    const set = sync.set<string>("ready");
+    set.add("player-x");
+    set.remove("player-x");
+
+    const tracker = new ReplicaStabilityTracker("game", "room");
+    tracker.register("replica-a", "replica-a-session-token");
+    tracker.markSynchronized("replica-a", "replica-a-session-token", { "replica-a": 1 });
+    tracker.register("replica-b", "replica-b-session-token");
+    expect(sync.compactStableSets(tracker)).toBe(0);
+
+    tracker.markSynchronized("replica-b", "replica-b-session-token", { "replica-a": 1 });
+    expect(sync.compactStableSets(tracker)).toBe(1);
+    expect(set.exportState().removedRanges).toEqual({ "replica-a": [{ start: 1, end: 1 }] });
+    sync.close();
+  });
+
+  it("rejects a stability tracker scoped to another room", () => {
+    const sync = new MeshCrdtSync(room("player-a"), { replicaId: "replica-a" });
+    const tracker = new ReplicaStabilityTracker("game", "different-room");
+    expect(() => sync.compactStableSets(tracker)).toThrow("different game or room");
+    sync.close();
+  });
   it("uses a stable replica ID for CRDT actor tags", () => {
     const local = room("player-account");
     const sync = new MeshCrdtSync(local as never, { replicaId: "device-installation-1" });
