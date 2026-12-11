@@ -81,3 +81,12 @@ Use a Redis deployment with authentication, network isolation, persistence/avail
 - Restrict database and Redis network access; use least-privilege credentials and rotate secrets.
 - Add monitoring, backups, alerting, capacity planning and real device/NAT tests.
 - The example is not a managed service and does not provide matchmaking, lobby discovery or anti-cheat guarantees. Snapshot events are ephemeral notifications: clients should reconnect and fetch a fresh snapshot after disconnecting. Redis Pub/Sub distributes live events between active instances but is not a durable event log.
+
+
+## PostgreSQL replica stability registry
+
+The SDK exports `ReplicaStabilityTracker` for lease and acknowledgement tracking. The optional `replica-stability-store.mjs` adapter persists its state in PostgreSQL and serializes each room's changes with a transaction-scoped advisory lock. This lets separate backend instances share one membership and stable-vector view.
+
+Import `createPostgresReplicaStabilityStore` from `./replica-stability-store.mjs`, call `ensureSchema()`, then use `register(gameId, roomId, replicaId)`, `markSynchronized(...)`, `heartbeat(...)`, `acknowledge(...)` and `getStableVector(...)`. Registration returns a random 256-bit bearer session token; return it only to the authenticated replica over HTTPS and require it for subsequent calls. Keep the token secret and bind replica IDs to the authenticated player in your application layer. The adapter does not expose unauthenticated HTTP routes or decide whether a player is allowed to join a room.
+
+A replica must load and durably merge the current full snapshot before `markSynchronized`. Acknowledge only actor watermarks that are durably applied. Run lease renewal and acknowledgements from trusted server logic. Never accept arbitrary client-supplied watermarks without verifying them against your protocol.

@@ -2,6 +2,7 @@ import { EventEmitter } from "../core/EventEmitter";
 import { canonicalJson, GCounter, ORSet } from "./Crdt";
 import type { GCounterState, ORSetState } from "./Crdt";
 import type { Room } from "./Room";
+import type { ReplicaStabilityTracker } from "./ReplicaStabilityTracker";
 
 export interface MeshCrdtSnapshot {
   version: 1;
@@ -218,6 +219,21 @@ export class MeshCrdtSync {
       counters: Object.keys(parsed.counters).length,
       sets: Object.keys(parsed.sets).length
     });
+  }
+
+  /**
+   * Compact OR-Set tombstones using the minimum acknowledgement from every
+   * live synchronized replica in the supplied room-scoped tracker.
+   */
+  compactStableSets(tracker: ReplicaStabilityTracker): number {
+    this.assertOpen();
+    if (tracker.gameId !== this.room.options.gameId || tracker.roomId !== this.room.options.roomId) {
+      throw new TypeError("Replica stability tracker belongs to a different game or room.");
+    }
+    const stableVector = tracker.getStableVector();
+    let compacted = 0;
+    for (const set of this.sets.values()) compacted += set.compact(stableVector);
+    return compacted;
   }
 
   /** Broadcast current state; await completion of any configured signing operation. */

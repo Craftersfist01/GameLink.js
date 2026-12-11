@@ -78,23 +78,39 @@ export class AuthoritativeClient<TState = unknown, TAction = unknown> {
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let buffer = "";
+    let lastVersion = -1;
+
+    const dispatchBlock = (rawBlock: string) => {
+      const block = rawBlock.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+      const data = block.split("\n")
+        .filter(line => line.startsWith("data:"))
+        .map(line => line.slice(5).replace(/^ /, ""))
+        .join("\n");
+      if (!data) return;
+      let parsed: unknown;
+      try { parsed = JSON.parse(data); }
+      catch { throw new TypeError("Authoritative event stream returned invalid JSON."); }
+      const snapshot = this.readSnapshot(parsed);
+      if (snapshot.version <= lastVersion) return;
+      lastVersion = snapshot.version;
+      listener(snapshot);
+    };
+
     try {
       while (true) {
         const { value, done } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
-        let boundary;
-        while ((boundary = buffer.indexOf("\n\n")) !== -1) {
-          const block = buffer.slice(0, boundary);
-          buffer = buffer.slice(boundary + 2);
-          const data = block.split("\n").filter(line => line.startsWith("data:"))
-            .map(line => line.slice(5).trimStart()).join("\n");
-          if (!data) continue;
-          let parsed: unknown;
-          try { parsed = JSON.parse(data); }
-          catch { throw new TypeError("Authoritative event stream returned invalid JSON."); }
-          listener(this.readSnapshot(parsed));
+        if (done) {
+          buffer += decoder.decode();
+        } else {
+          buffer += decoder.decode(value, { stream: true });
         }
+        let boundary: RegExpExecArray | null;
+        while ((boundary = /\r\n\r\n|\n\n|\r\r/.exec(buffer)) !== null) {
+          const block = buffer.slice(0, boundary.index);
+          buffer = buffer.slice(boundary.index + boundary[0].length);
+          dispatchBlock(block);
+        }
+        if (done) break;
       }
     } finally {
       reader.releaseLock();
