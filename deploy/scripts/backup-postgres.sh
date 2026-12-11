@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "\${BASH_SOURCE[0]}")/../.." && pwd)"
-BACKUP_DIR="\${BACKUP_DIR:-$ROOT/backups}"
-RETENTION_DAYS="\${RETENTION_DAYS:-14}"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+BACKUP_DIR="${BACKUP_DIR:-$ROOT/backups}"
+RETENTION_DAYS="${RETENTION_DAYS:-14}"
 COMPOSE=(docker compose --env-file "$ROOT/.env" -f "$ROOT/deploy/docker-compose.yml")
 
 if [[ ! -f "$ROOT/.env" ]]; then
@@ -20,7 +20,7 @@ chmod 700 "$BACKUP_DIR"
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 OUTPUT="$BACKUP_DIR/gamelink-$STAMP.dump"
 
-"\${COMPOSE[@]}" exec -T postgres sh -c 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' > "$OUTPUT"
+"${COMPOSE[@]}" exec -T postgres sh -c 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' > "$OUTPUT"
 if [[ ! -s "$OUTPUT" ]]; then
   rm -f "$OUTPUT"
   echo "PostgreSQL backup is empty; refusing to keep it." >&2
