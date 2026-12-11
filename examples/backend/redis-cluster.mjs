@@ -67,15 +67,17 @@ export async function createRedisSignalingCluster(url, { serverId = randomUUID()
     }
   });
 
+  let closed = false;
+  let heartbeatTask = Promise.resolve();
   const heartbeat = setInterval(() => {
-    void (async () => {
+    heartbeatTask = heartbeatTask.then(async () => {
+      if (closed) return;
       await publisher.set(serverKey, "1", { EX: 60 });
       for (const key of joinedRooms.keys()) await publisher.expire(key, 120);
-    })().catch(error => logger.error?.("[GameLink Redis heartbeat]", error));
+    }).catch(error => logger.error?.("[GameLink Redis heartbeat]", error));
   }, 20_000);
   heartbeat.unref?.();
 
-  let closed = false;
   return {
     serverId,
     async join(context, maxPlayers) {
@@ -141,6 +143,7 @@ export async function createRedisSignalingCluster(url, { serverId = randomUUID()
       if (closed) return;
       closed = true;
       clearInterval(heartbeat);
+      await heartbeatTask;
       await publisher.del(serverKey);
       joinedRooms.clear();
       await Promise.all([subscriber.quit(), publisher.quit()]);
