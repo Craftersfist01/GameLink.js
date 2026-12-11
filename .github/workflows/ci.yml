@@ -60,3 +60,5 @@ jobs:
         run: npm run test:backend
       - name: Build QR pairing demo
         run: npm run build:demo
+      - name: Build production container
+        run: docker build -f deploy/Dockerfile -t gamelink-backend:ci .
