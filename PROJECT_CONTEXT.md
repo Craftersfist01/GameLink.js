@@ -46,6 +46,7 @@ Repository: https://github.com/Craftersfist01/GameLink.js
 - Game services: bounded reliable Room chat, local team roster, deterministic turn manager, pausable one-shot timer and local scoreboard/ranking helpers.
 - Hybrid backend primitives: authenticated transport-neutral SignalingHub with bounded room admission and offer/answer/ICE relay; optional server-provided ICE/TURN configuration.
 - AuthoritativeRoom state engine with serialized actions, authorization callback, optimistic version checks, bounded idempotency ledger and optional atomic snapshot store.
+- Node.js hybrid host with coturn REST credential generation, PostgreSQL snapshot persistence and cross-process advisory-lock serialization, authenticated HTTP snapshot/operation API, typed AuthoritativeClient, and Redis multi-instance signaling/rate limiting.
 - Unit tests for signaling authentication, routing, concurrent room capacity, authoritative action ordering, persistence, replay and storage failure.
 - Unit tests for local storage, lifecycle, signaling/message protocol, peer delivery and room behavior.
 
@@ -57,7 +58,6 @@ Repository: https://github.com/Craftersfist01/GameLink.js
 - Automatic CRDT replica membership/stability tracking for safe tombstone compaction; authoritative room snapshots and operations now use the PostgreSQL HTTP API.
 - IndexedDB browser integration tests and broader upgrade/migration fixtures.
 - Production coturn deployment/monitoring and secure TURN secret operations; coturn REST credential generation and an example server configuration are implemented.
-- Automatic CRDT replica stability tracking and client-side streaming/subscription protocol; authenticated HTTP snapshots and operations plus a typed HTTP client are implemented.
 - Cryptographic peer authentication and trusted identity binding.
 - Real-device testing across iPadOS Safari, desktop browsers and restrictive NATs.
 - npm package publication and production-stable 1.0 release.
