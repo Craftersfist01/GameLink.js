@@ -77,6 +77,7 @@ export class SignalingHub {
   readonly events = new EventEmitter<SignalingHubEvents>();
   private readonly rooms = new Map<string, SignalingRoom>();
   private readonly clients = new Set<JoinedClient>();
+  private membershipQueue: Promise<void> = Promise.resolve();
   private readonly maxMessageBytes: number;
   private readonly maxRooms: number;
   private readonly maxPlayersPerRoom: number;
@@ -180,7 +181,13 @@ export class SignalingHub {
     this.reject(client, "Unknown signaling message type.");
   }
 
-  private async join(client: JoinedClient, input: Record<string, unknown>): Promise<void> {
+  private join(client: JoinedClient, input: Record<string, unknown>): Promise<void> {
+    const task = this.membershipQueue.then(() => this.joinSerial(client, input));
+    this.membershipQueue = task.then(() => undefined, () => undefined);
+    return task;
+  }
+
+  private async joinSerial(client: JoinedClient, input: Record<string, unknown>): Promise<void> {
     if (client.context.playerId) {
       this.reject(client, "Socket has already joined a room.");
       return;
