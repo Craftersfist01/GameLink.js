@@ -146,6 +146,8 @@ export function createBackendServer({ env = process.env, logger = console } = {}
   const config = readConfig(env);
   const socketsPerIp = new Map();
   const sockets = new Set();
+  const liveSubscribers = new Map();
+  let unsubscribeCluster;
   let cluster;
   let roomStore;
   let hub;
@@ -155,7 +157,12 @@ export function createBackendServer({ env = process.env, logger = console } = {}
   async function initialize() {
     if (initialization) return initialization;
     initialization = (async () => {
-      if (config.redisUrl) cluster = await createRedisSignalingCluster(config.redisUrl, { logger });
+      if (config.redisUrl) {
+        cluster = await createRedisSignalingCluster(config.redisUrl, { logger });
+        unsubscribeCluster = cluster.subscribe(event => {
+          if (event.kind === "room-update") broadcastLiveSnapshot(event.context, event.snapshot);
+        });
+      }
       if (config.databaseUrl) {
         roomStore = createPostgresRoomStore(config.databaseUrl, { ssl: config.databaseSsl });
         await roomStore.ensureSchema();
@@ -185,6 +192,23 @@ export function createBackendServer({ env = process.env, logger = console } = {}
     const module = await rulesPromise;
     if (typeof module.createRoomDefinition !== "function") throw new Error("GAME_RULES_MODULE must export createRoomDefinition({ gameId, roomId }).");
     return module;
+  }
+
+  function roomSubscriptionKey(gameId, roomId) { return JSON.stringify([gameId, roomId]); }
+
+  function broadcastLiveSnapshot(context, snapshot) {
+    const clients = liveSubscribers.get(roomSubscriptionKey(context.gameId, context.roomId));
+    if (!clients) return;
+    const frame = `event: snapshot\ndata: ${JSON.stringify(snapshot)}\n\n`;
+    for (const response of [...clients]) {
+      try { response.write(frame); } catch { clients.delete(response); }
+    }
+  }
+
+  async function publishLiveSnapshot(gameId, roomId, snapshot) {
+    const context = { gameId, roomId };
+    broadcastLiveSnapshot(context, snapshot);
+    if (cluster?.publishRoomUpdate) await cluster.publishRoomUpdate(context, snapshot);
   }
 
   async function withAuthoritativeRoom(gameId, roomId, operation) {
@@ -248,7 +272,7 @@ export function createBackendServer({ env = process.env, logger = console } = {}
       return;
     }
 
-    const match = /^\/api\/games\/([^/]+)\/rooms\/([^/]+)\/(snapshot|operations)$/.exec(request.url || "");
+    const match = /^\/api\/games\/([^/]+)\/rooms\/([^/]+)\/(snapshot|operations|events)$/.exec(request.url || "");
     if (!match) { sendJson(response, 404, { error: "Not found." }); return; }
     let gameId;
     let roomId;
@@ -279,6 +303,27 @@ export function createBackendServer({ env = process.env, logger = console } = {}
     }
 
     try {
+      if (match[3] === "events" && request.method === "GET") {
+        const snapshot = await withAuthoritativeRoom(gameId, roomId, room => room.getSnapshot());
+        response.writeHead(200, {
+          "content-type": "text/event-stream; charset=utf-8",
+          "cache-control": "no-cache, no-transform",
+          connection: "keep-alive",
+          "x-accel-buffering": "no",
+          ...(origin ? { "access-control-allow-origin": origin, vary: "Origin" } : {})
+        });
+        response.write(`event: snapshot\ndata: ${JSON.stringify(snapshot)}\n\n`);
+        const key = roomSubscriptionKey(gameId, roomId);
+        const clients = liveSubscribers.get(key) ?? new Set();
+        clients.add(response);
+        liveSubscribers.set(key, clients);
+        const cleanup = () => {
+          clients.delete(response);
+          if (clients.size === 0) liveSubscribers.delete(key);
+        };
+        response.on("close", cleanup);
+        return;
+      }
       if (match[3] === "snapshot" && request.method === "GET") {
         const snapshot = await withAuthoritativeRoom(gameId, roomId, room => room.getSnapshot());
         sendJson(response, 200, snapshot, origin);
@@ -292,6 +337,7 @@ export function createBackendServer({ env = process.env, logger = console } = {}
         }
         const result = await withAuthoritativeRoom(gameId, roomId, room =>
           room.apply(identity.playerId, body.operationId, body.action, body.expectedVersion));
+        if (!result.duplicate) await publishLiveSnapshot(gameId, roomId, result.snapshot);
         sendJson(response, 200, {
           accepted: result.accepted, duplicate: result.duplicate, snapshot: result.snapshot
         }, origin);
@@ -386,6 +432,9 @@ export function createBackendServer({ env = process.env, logger = console } = {}
       if (closing) return;
       closing = true;
       clearInterval(heartbeat);
+      unsubscribeCluster?.();
+      for (const clients of liveSubscribers.values()) for (const response of clients) response.end();
+      liveSubscribers.clear();
       if (hub) await hub.close();
       else if (cluster) await cluster.close();
       for (const ws of sockets) ws.terminate();
