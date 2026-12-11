@@ -44,16 +44,20 @@ Repository: https://github.com/Craftersfist01/GameLink.js
 - Peer readiness signal when both reliable and unreliable data channels are open.
 - QR-based manual offer/answer browser demo.
 - Game services: bounded reliable Room chat, local team roster, deterministic turn manager, pausable one-shot timer and local scoreboard/ranking helpers.
+- Hybrid backend primitives: authenticated transport-neutral SignalingHub with bounded room admission and offer/answer/ICE relay; optional server-provided ICE/TURN configuration.
+- AuthoritativeRoom state engine with serialized actions, authorization callback, optimistic version checks, bounded idempotency ledger and optional atomic snapshot store.
+- Unit tests for signaling authentication, routing, concurrent room capacity, authoritative action ordering, persistence, replay and storage failure.
 - Unit tests for local storage, lifecycle, signaling/message protocol, peer delivery and room behavior.
 
 ## Not implemented or not yet production-verified
 
-- Hosted production signaling infrastructure and deployment-specific signaling protocol; reconnect retries are implemented but require an application-provided signaling callback.
+- Production deployment and WebSocket adapter for SignalingHub; TLS/WSS, origin/rate controls, multi-instance routing and operational monitoring remain deployment work.
 - Room discovery/invitations/lobby and player presence; current Room only coordinates already-negotiated peer connections.
 - Network-authoritative replication and persistence for team, turn, timer and score state; current helpers are local utilities, while ChatService uses Room reliable broadcast.
 - Replica membership/stability tracking for automatic tombstone compaction and authoritative server synchronization.
 - IndexedDB browser integration tests and broader upgrade/migration fixtures.
-- Production signaling server, TURN deployment and authoritative backend.
+- TURN credential issuer/coturn deployment and production database adapter for authoritative room snapshots.
+- Complete HTTP/client protocol for submitting authoritative operations and streaming versioned snapshots/deltas.
 - Cryptographic peer authentication and trusted identity binding.
 - Real-device testing across iPadOS Safari, desktop browsers and restrictive NATs.
 - npm package publication and production-stable 1.0 release.
