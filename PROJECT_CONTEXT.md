@@ -51,13 +51,14 @@ Repository: https://github.com/Craftersfist01/GameLink.js
 
 ## Not implemented or not yet production-verified
 
-- Multi-instance signaling room routing, distributed rate limiting, production TLS/WSS ingress and operational monitoring. A runnable single-instance Node.js `ws` adapter with origin allowlisting, connection/message limits, HMAC token verification, heartbeat cleanup and health endpoint is implemented in `examples/backend`.
+- Production TLS/WSS ingress, deployment validation and operational monitoring. The Node.js host includes a Redis-backed multi-instance room directory, presence and signaling relay, plus distributed IP rate limiting.
 - Room discovery/invitations/lobby and player presence; current Room only coordinates already-negotiated peer connections.
 - Network-authoritative replication and persistence for team, turn, timer and score state; current helpers are local utilities, while ChatService uses Room reliable broadcast.
 - Replica membership/stability tracking for automatic tombstone compaction and authoritative server synchronization.
 - IndexedDB browser integration tests and broader upgrade/migration fixtures.
-- TURN credential issuer/coturn deployment and production database adapter for authoritative room snapshots.
-- Complete HTTP/client protocol for submitting authoritative operations and streaming versioned snapshots/deltas.
+- Production coturn deployment/monitoring and secure TURN secret operations; coturn REST credential generation is implemented.
+- Production TLS/WSS ingress, real deployment validation and monitoring.
+- Automatic CRDT replica stability tracking and client-side streaming/subscription protocol; the authenticated HTTP snapshot/operation API is implemented.
 - Cryptographic peer authentication and trusted identity binding.
 - Real-device testing across iPadOS Safari, desktop browsers and restrictive NATs.
 - npm package publication and production-stable 1.0 release.
@@ -100,5 +101,12 @@ A feature is done only when its public contract is documented, behavior is teste
 3. Pairing/rooms: production signaling transport, secure peer identity, room lifecycle, invitations and lobby (a QR-based manual demo already exists).
 4. Reliability and synchronization: ACK policy, bounded retries, a persistent at-least-once message outbox, application-signaled reconnect, one-peer snapshot/operation synchronization and bounded multi-peer G-Counter/OR-Set gossip are implemented; next are automatic replica stability tracking and server authority.
 5. Game services: chat, teams, turns, timers and score helpers.
-6. Hybrid mode:\n   - [x] Authenticated SignalingHub and AuthoritativeRoom primitives.\n   - [x] Runnable single-instance Node.js WebSocket host, HMAC token verification, origin/connection/message limits, health endpoint and graceful shutdown.\n   - [ ] TURN deployment guide and short-lived credential issuer.\n   - [ ] Production database adapter and HTTP/client API for authoritative operations and snapshots.\n   - [ ] Multi-instance routing and production deployment validation.
+6. Hybrid mode:
+   - [x] Authenticated SignalingHub and AuthoritativeRoom primitives.
+   - [x] Runnable Node.js WebSocket host, HMAC token verification, origin/connection/message limits, health endpoint and graceful shutdown.
+   - [x] Coturn REST credential issuer and deployment configuration example.
+   - [x] PostgreSQL snapshot store with transaction-scoped advisory locks.
+   - [x] Authenticated HTTP API for snapshots and idempotent authoritative operations.
+   - [x] Redis multi-instance room membership, presence, signaling relay and distributed IP rate limiting.
+   - [ ] Production TLS/WSS ingress, live coturn deployment, monitoring and real deployment validation.
 7. 1.0: cross-browser/device testing, security review, stable API and tagged release.
