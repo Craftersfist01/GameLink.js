@@ -239,7 +239,7 @@ test("replica stability API binds leases to the authenticated player and persist
   assert.equal(synchronized.status, 200);
 
   const stable = await fetch(`${base}/stable-vector`, {
-    headers: { authorization: `Bearer ${token("replica-owner")}` }
+    headers: { authorization: `Bearer ${token("replica-owner")}`, "x-gamelink-replica-registry-key": registrySecret }
   });
   assert.equal(stable.status, 200);
   assert.deepEqual((await stable.json()).stableVector, { "actor-a": 4 });
