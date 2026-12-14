@@ -50,3 +50,8 @@ Coturn is exposed directly, not proxied through Caddy. Certificate renewal for t
 - The example does not configure multi-region failover, managed backups, autoscaling, intrusion detection or service-level objectives.
 
 Do not expose PostgreSQL or Redis ports publicly. For production, use a managed database/cache or harden the host, storage, backup and recovery process to your requirements.
+
+
+## Optional metrics and backups
+
+For protected Prometheus metrics, a provisioned Grafana dashboard and PostgreSQL backup/restore scripts, follow [deploy/monitoring/README.md](monitoring/README.md). The monitoring overlay binds Prometheus and Grafana to localhost only. It does not schedule backups or provide off-host storage automatically.
