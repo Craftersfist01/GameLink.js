@@ -110,7 +110,7 @@ export class Ed25519FrameKeyring {
   async signPayload(canonicalPayload: string): Promise<string> {
     if (typeof canonicalPayload !== "string") throw new TypeError("canonicalPayload must be a string.");
     const signature = await globalThis.crypto.subtle.sign(
-      ED25519, this.privateKey, new TextEncoder().encode(canonicalPayload)
+      ED25519, this.privateKey, new TextEncoder().encode(this.localKeyId + "\n" + canonicalPayload)
     );
     return this.localKeyId + "." + toBase64Url(new Uint8Array(signature));
   }
@@ -128,7 +128,7 @@ export class Ed25519FrameKeyring {
     try {
       const signature = fromBase64Url(encodedSignature);
       return await globalThis.crypto.subtle.verify(
-        ED25519, key, toArrayBuffer(signature), new TextEncoder().encode(canonicalPayload)
+        ED25519, key, toArrayBuffer(signature), new TextEncoder().encode(keyId + "\n" + canonicalPayload)
       );
     } catch {
       return false;
