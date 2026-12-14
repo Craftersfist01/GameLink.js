@@ -16,7 +16,7 @@ This document distinguishes implemented SDK/reference-backend capabilities from 
 - PostgreSQL authoritative room operations with idempotency, version checks and transaction-scoped room write serialization.
 - Authenticated SSE snapshot subscriptions, initial snapshot delivery, heartbeats, per-room subscriber limits, version filtering and Redis cross-instance notification; the SDK client handles LF/CRLF framing and stale snapshot suppression.
 - CI workflow for typecheck, demo typecheck, unit tests, build, backend integration tests, dependency audit, demo build and backend Docker image build.
-- Docker image and Compose reference stack for backend, PostgreSQL and Redis.
+- Docker image and Compose reference stack for backend, PostgreSQL and Redis; a separate Caddy HTTPS and optional coturn deployment profile is provided under `deploy/`.
 
 ## Still application- or infrastructure-dependent
 
