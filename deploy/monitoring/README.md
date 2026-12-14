@@ -13,7 +13,7 @@ GRAFANA_ADMIN_PASSWORD=replace-with-a-long-random-password
 Generate a token with `openssl rand -hex 32`. Copy the same token into `deploy/monitoring/metrics-token` (without quotes or a newline) and restrict the file:
 
 ```sh
-printf '%s' "$METRICS_TOKEN" > deploy/monitoring/metrics-token
+sed -n 's/^METRICS_TOKEN=//p' .env > deploy/monitoring/metrics-token
 chmod 600 deploy/monitoring/metrics-token
 ```
 
