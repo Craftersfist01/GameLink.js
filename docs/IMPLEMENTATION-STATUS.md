@@ -9,12 +9,12 @@ This document distinguishes implemented SDK/reference-backend capabilities from 
 - Reconnect manager for application-supplied signaling callbacks.
 - State-based G-Counter and OR-Set CRDTs, mesh gossip, optional Ed25519 frame signing with trusted-key rotation/revocation helpers, peer authorization, bounded state and relay paths.
 - IndexedDB-backed CRDT snapshot persistence.
-- Leased replica membership, session fencing, full-snapshot synchronization gates, acknowledgement vectors and stable-vector calculation through `ReplicaStabilityTracker`, with a PostgreSQL adapter that serializes cross-process updates under advisory locks.
+- Leased replica membership, session fencing, full-snapshot synchronization gates, acknowledgement vectors and stable-vector calculation through `ReplicaStabilityTracker`; the PostgreSQL adapter serializes cross-process updates and stores only hashed replica session tokens. The reference backend exposes server-to-server authenticated replica lifecycle endpoints.
 - `MeshCrdtSync.compactStableSets()` to gate OR-Set tombstone compaction on the minimum watermark of all live synchronized replicas.
 - Typed game services (chat, teams, turn manager, timer and scoreboard).
 - Reference Node.js signaling backend, HMAC player-token verification, origin controls, connection/message/API limits, optional coturn REST credentials and health endpoint.
 - PostgreSQL authoritative room operations with idempotency, version checks and transaction-scoped room write serialization.
-- Authenticated SSE snapshot subscriptions, initial snapshot delivery, heartbeats, per-room subscriber limits, version filtering and Redis cross-instance notification.
+- Authenticated SSE snapshot subscriptions, initial snapshot delivery, heartbeats, per-room subscriber limits, version filtering and Redis cross-instance notification; the SDK client handles LF/CRLF framing and stale snapshot suppression.
 - CI workflow for typecheck, demo typecheck, unit tests, build, backend integration tests, dependency audit, demo build and backend Docker image build.
 - Docker image and Compose reference stack for backend, PostgreSQL and Redis.
 
