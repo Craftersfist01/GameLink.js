@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { Pool } from "pg";
 import { ReplicaStabilityTracker } from "../../dist/gamelink.js";
 
@@ -20,6 +20,13 @@ export function createPostgresReplicaStabilityStore(
     max,
     ...(ssl ? { ssl: { rejectUnauthorized: true } } : {})
   });
+
+  function sessionDigest(sessionId) {
+    if (typeof sessionId !== "string" || sessionId.length < 16 || sessionId.length > 256) {
+      throw new TypeError("sessionId must contain between 16 and 256 characters.");
+    }
+    return createHash("sha256").update(sessionId).digest("hex");
+  }
 
   async function ensureSchema() {
     await pool.query(`
@@ -72,21 +79,21 @@ export function createPostgresReplicaStabilityStore(
     ensureSchema,
     async register(gameId, roomId, replicaId) {
       const sessionId = randomBytes(32).toString("base64url");
-      const registration = await withTracker(gameId, roomId, tracker => tracker.register(replicaId, sessionId));
+      const registration = await withTracker(gameId, roomId, tracker => tracker.register(replicaId, sessionDigest(sessionId)));
       return { ...registration, sessionId };
     },
     heartbeat(gameId, roomId, replicaId, sessionId) {
-      return withTracker(gameId, roomId, tracker => tracker.heartbeat(replicaId, sessionId));
+      return withTracker(gameId, roomId, tracker => tracker.heartbeat(replicaId, sessionDigest(sessionId)));
     },
     markSynchronized(gameId, roomId, replicaId, sessionId, acknowledged) {
       return withTracker(gameId, roomId, tracker => {
-        tracker.markSynchronized(replicaId, sessionId, acknowledged);
+        tracker.markSynchronized(replicaId, sessionDigest(sessionId), acknowledged);
         return tracker.exportSnapshot();
       });
     },
     acknowledge(gameId, roomId, replicaId, sessionId, acknowledged) {
       return withTracker(gameId, roomId, tracker => {
-        tracker.acknowledge(replicaId, sessionId, acknowledged);
+        tracker.acknowledge(replicaId, sessionDigest(sessionId), acknowledged);
         return tracker.exportSnapshot();
       });
     },
