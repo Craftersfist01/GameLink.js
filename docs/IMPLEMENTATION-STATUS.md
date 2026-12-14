@@ -7,7 +7,7 @@ This document distinguishes implemented SDK/reference-backend capabilities from 
 - Browser-local database abstractions with memory and IndexedDB adapters.
 - WebRTC peer connections, reliable/unreliable data channels, bounded ACK/retry handling and a persistent reliable outbox.
 - Reconnect manager for application-supplied signaling callbacks.
-- State-based G-Counter and OR-Set CRDTs, mesh gossip, optional frame signing/peer authorization, bounded state and relay paths.
+- State-based G-Counter and OR-Set CRDTs, mesh gossip, optional Ed25519 frame signing with trusted-key rotation/revocation helpers, peer authorization, bounded state and relay paths.
 - IndexedDB-backed CRDT snapshot persistence.
 - Leased replica membership, session fencing, full-snapshot synchronization gates, acknowledgement vectors and stable-vector calculation through `ReplicaStabilityTracker`, with a PostgreSQL adapter that serializes cross-process updates under advisory locks.
 - `MeshCrdtSync.compactStableSets()` to gate OR-Set tombstone compaction on the minimum watermark of all live synchronized replicas.
@@ -15,15 +15,15 @@ This document distinguishes implemented SDK/reference-backend capabilities from 
 - Reference Node.js signaling backend, HMAC player-token verification, origin controls, connection/message/API limits, optional coturn REST credentials and health endpoint.
 - PostgreSQL authoritative room operations with idempotency, version checks and transaction-scoped room write serialization.
 - Authenticated SSE snapshot subscriptions, initial snapshot delivery, heartbeats, per-room subscriber limits, version filtering and Redis cross-instance notification.
-- CI workflow for typecheck, demo typecheck, unit tests, build, backend integration tests, dependency audit and demo build.
+- CI workflow for typecheck, demo typecheck, unit tests, build, backend integration tests, dependency audit, demo build and backend Docker image build.
 - Docker image and Compose reference stack for backend, PostgreSQL and Redis.
 
 ## Still application- or infrastructure-dependent
 
-1. **Distributed replica registry:** wire `ReplicaStabilityTracker.exportSnapshot()/restore()` to a trusted shared transactional store. Membership changes and ACK updates must be serialized across processes. The SDK intentionally does not assume Redis Pub/Sub is durable.
+1. **Replica application lifecycle:** integrate the authenticated `/replicas/*` API with the game's actual join/leave lifecycle, issue full authoritative snapshots before marking replicas synchronized, and derive actor watermarks only after durable CRDT merges. The PostgreSQL adapter serializes cross-process registry updates; applications still decide who may join each game/room.
 2. **Replica identity lifecycle:** issue cryptographically random session tokens on the trusted server, bind them to authenticated players/devices, renew leases, and force a full snapshot after expiry or local data loss.
 3. **Watermark production:** derive actor watermarks from the application's actual CRDT operation/snapshot protocol. Never acknowledge a sequence merely because a frame was received; acknowledge only after the state is durably merged.
-4. **Key management:** provide trusted public-key distribution, rotation and revocation for signed mesh frames. The SDK exposes callbacks; it does not manage a PKI.
+4. **Key operations:** deploy authenticated public-key distribution, signed key manifests, revocation broadcasts and secure private-key persistence. `Ed25519FrameKeyring` supplies signing, verification, key-ID overlap during rotation and local revocation, but is not a PKI.
 5. **TURN operations:** deploy and monitor coturn, configure public relay ranges/firewalls and test UDP/TCP/TLS fallback on real networks.
 6. **Production platform:** TLS reverse proxy, durable backups, HA database/cache, secret manager, monitoring, alerting, log retention, capacity planning and disaster-recovery exercises.
 7. **Validation:** run browser/device/NAT compatibility, multi-instance failover, load/soak, reconnect storms and security tests in the target environment.
