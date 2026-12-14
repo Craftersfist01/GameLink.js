@@ -9,3 +9,4 @@ coverage/
 .vscode/
 .idea/
 examples/pairing-demo/dist/
+deploy/certificates/
