@@ -111,6 +111,7 @@ Example registration:
 ```sh
 curl -X POST "$API/api/games/demo/rooms/room-1/replicas/register" \
   -H "Authorization: Bearer $PLAYER_TOKEN" \
+  -H "X-GameLink-Replica-Registry-Key: $REPLICA_REGISTRY_SECRET" \\
   -H "Content-Type: application/json" \
   -d '{"replicaId":"browser-installation-1"}'
 ```
