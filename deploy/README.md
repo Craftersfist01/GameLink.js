@@ -23,7 +23,7 @@ docker compose --env-file .env -f deploy/docker-compose.yml ps
 
 Caddy obtains and renews the HTTPS certificate for `APP_DOMAIN`. It reverse-proxies HTTP API traffic and WebSocket upgrades to the private backend service. The app is not published directly to the host. PostgreSQL and Redis are on an internal Docker network and have persistent named volumes.
 
-The database URL and Redis URL must use the internal service names `postgres` and `redis`. URL-encode special characters in credentials. Use long random secrets; do not commit `.env`.
+The database URL and Redis URL must use the internal service names `postgres` and `redis`. URL-encode special characters in credentials. Set `REPLICA_REGISTRY_SECRET` to a separate random value of at least 32 bytes; keep it on trusted game/backend servers only. Use long random secrets; do not commit `.env`.
 
 ## Optional TURN relay
 
