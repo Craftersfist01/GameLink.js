@@ -112,7 +112,7 @@ export class Ed25519FrameKeyring {
   /** Suitable directly as MeshCrdtSyncOptions.verifyPayload. */
   async verifyPayload(playerId: string, canonicalPayload: string, envelope: string): Promise<boolean> {
     if (typeof playerId !== "string" || typeof canonicalPayload !== "string" || typeof envelope !== "string") return false;
-    const separator = envelope.indexOf(".");
+    const separator = envelope.lastIndexOf(".");
     if (separator <= 0 || separator === envelope.length - 1) return false;
     const keyId = envelope.slice(0, separator);
     const encodedSignature = envelope.slice(separator + 1);
