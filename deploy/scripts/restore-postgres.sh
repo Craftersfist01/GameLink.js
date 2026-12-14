@@ -18,5 +18,5 @@ if [[ ! -f "$ROOT/.env" ]]; then
   exit 1
 fi
 
-"${COMPOSE[@]}" exec -T postgres sh -c 'pg_restore --clean --if-exists --no-owner --no-privileges -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < "$BACKUP"
+"${COMPOSE[@]}" exec -T postgres sh -c 'pg_restore --exit-on-error --clean --if-exists --no-owner --no-privileges -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < "$BACKUP"
 echo "Restore completed from $BACKUP"
