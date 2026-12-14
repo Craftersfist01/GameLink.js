@@ -164,7 +164,7 @@ test("authoritative HTTP API persists actions and deduplicates operation IDs", {
     headers: { ...auth, accept: "text/event-stream" }, signal: controller.signal
   });
   assert.equal(events.status, 200);
-  assert.match(events.headers.get("content-type"), /text\\/event-stream/);
+  assert.match(events.headers.get("content-type"), /text\/event-stream/);
   const nextEvent = createSseReader(events.body);
   const initialEvent = await nextEvent();
   assert.equal(initialEvent.version, 1);

@@ -220,7 +220,7 @@ A runnable Node.js host is included at `examples/backend`. It adapts the hub to 
 
 ### Implemented CRDT synchronization details
 
-The current G-Counter and OR-Set mesh supports bounded full snapshots and incremental join-compatible deltas. OR-Set stable remove-tags can be compressed into actor sequence ranges, but safe watermarks are supplied by the application; automatic replica membership and causal-stability detection remain future work. A peer that may rejoin must be included in the stability acknowledgement set before compaction advances.
+The current G-Counter and OR-Set mesh supports bounded full snapshots and incremental join-compatible deltas. `ReplicaStabilityTracker` supplies leased membership, full-snapshot rejoin fencing, acknowledgement aggregation and minimum stable vectors. `MeshCrdtSync.compactStableSets()` applies those vectors to local OR-Sets. Multi-process deployments must persist and serialize tracker state through a trusted shared store; independent in-memory trackers are not safe.
 
 ## 10. Synchronization target
 
