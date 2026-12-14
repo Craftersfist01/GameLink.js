@@ -185,6 +185,80 @@ test("authoritative HTTP API persists actions and deduplicates operation IDs", {
 });
 
 
+test("replica stability API binds leases to the authenticated player and persists watermarks", {
+  skip: !process.env.TEST_DATABASE_URL
+}, async t => {
+  const { app, httpUrl } = await start({ DATABASE_URL: process.env.TEST_DATABASE_URL });
+  t.after(() => app.close());
+  const gameId = "replica-api-test";
+  const roomId = randomUUID();
+  const base = `${httpUrl}/api/games/${gameId}/rooms/${roomId}/replicas`;
+  const auth = playerId => ({ authorization: `Bearer ${token(playerId)}`, "content-type": "application/json" });
+  const register = await fetch(`${base}/register`, {
+    method: "POST",
+    headers: auth("replica-owner"),
+    body: JSON.stringify({ replicaId: "device-a" })
+  });
+  assert.equal(register.status, 201);
+  const registration = await register.json();
+  assert.equal(registration.requiresSnapshot, true);
+  assert.equal(registration.replicaId, "device-a");
+  assert.equal(registration.sessionId.length, 43);
+
+  const stolenSession = await fetch(`${base}/heartbeat`, {
+    method: "POST",
+    headers: auth("different-player"),
+    body: JSON.stringify({ replicaId: "device-a", sessionId: registration.sessionId })
+  });
+  assert.equal(stolenSession.status, 403);
+
+  const heartbeat = await fetch(`${base}/heartbeat`, {
+    method: "POST",
+    headers: auth("replica-owner"),
+    body: JSON.stringify({ replicaId: "device-a", sessionId: registration.sessionId })
+  });
+  assert.equal(heartbeat.status, 200);
+
+  const synchronized = await fetch(`${base}/synchronized`, {
+    method: "POST",
+    headers: auth("replica-owner"),
+    body: JSON.stringify({
+      replicaId: "device-a",
+      sessionId: registration.sessionId,
+      acknowledged: { "actor-a": 4 }
+    })
+  });
+  assert.equal(synchronized.status, 200);
+
+  const stable = await fetch(`${base}/stable-vector`, {
+    headers: { authorization: `Bearer ${token("replica-owner")}` }
+  });
+  assert.equal(stable.status, 200);
+  assert.deepEqual((await stable.json()).stableVector, { "actor-a": 4 });
+
+  const staleAck = await fetch(`${base}/acknowledge`, {
+    method: "POST",
+    headers: auth("replica-owner"),
+    body: JSON.stringify({
+      replicaId: "device-a",
+      sessionId: registration.sessionId,
+      acknowledged: { "actor-a": 2 }
+    })
+  });
+  assert.equal(staleAck.status, 200);
+  const afterStaleAck = await fetch(`${base}/stable-vector`, {
+    headers: { authorization: `Bearer ${token("replica-owner")}` }
+  });
+  assert.deepEqual((await afterStaleAck.json()).stableVector, { "actor-a": 4 });
+
+  const otherOwner = await fetch(`${base}/register`, {
+    method: "POST",
+    headers: auth("different-player"),
+    body: JSON.stringify({ replicaId: "device-a" })
+  });
+  assert.equal(otherOwner.status, 201);
+});
+ 
 test("PostgreSQL advisory locks serialize operations across backend instances", {
   skip: !process.env.TEST_DATABASE_URL
 }, async t => {
