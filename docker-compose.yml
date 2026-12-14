@@ -44,6 +44,7 @@ services:
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:?Set ALLOWED_ORIGINS in .env}
       DATABASE_URL: postgres://gamelink:${POSTGRES_PASSWORD}@postgres:5432/gamelink
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+      REPLICA_REGISTRY_SECRET: ${REPLICA_REGISTRY_SECRET:?Set REPLICA_REGISTRY_SECRET in .env}
       DATABASE_SSL: "false"
       GAME_RULES_MODULE: ./examples/backend/game-rules.mjs
     depends_on:
