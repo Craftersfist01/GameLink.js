@@ -6,6 +6,7 @@ import { createBackendServer, createCoturnIceServers, verifyPlayerToken } from "
 
 const secret = "test-secret-with-at-least-thirty-two-bytes";
 const origin = "http://localhost:3000";
+const registrySecret = "replica-registry-service-secret-at-least-32-bytes";
 
 function token(sub, exp = Math.floor(Date.now() / 1000) + 60) {
   const payload = Buffer.from(JSON.stringify({ sub, exp })).toString("base64url");
@@ -188,12 +189,12 @@ test("authoritative HTTP API persists actions and deduplicates operation IDs", {
 test("replica stability API binds leases to the authenticated player and persists watermarks", {
   skip: !process.env.TEST_DATABASE_URL
 }, async t => {
-  const { app, httpUrl } = await start({ DATABASE_URL: process.env.TEST_DATABASE_URL });
+  const { app, httpUrl } = await start({ DATABASE_URL: process.env.TEST_DATABASE_URL, REPLICA_REGISTRY_SECRET: registrySecret });
   t.after(() => app.close());
   const gameId = "replica-api-test";
   const roomId = randomUUID();
   const base = `${httpUrl}/api/games/${gameId}/rooms/${roomId}/replicas`;
-  const auth = playerId => ({ authorization: `Bearer ${token(playerId)}`, "content-type": "application/json" });
+  const auth = playerId => ({ authorization: `Bearer ${token(playerId)}`, "x-gamelink-replica-registry-key": registrySecret, "content-type": "application/json" });
   const register = await fetch(`${base}/register`, {
     method: "POST",
     headers: auth("replica-owner"),
@@ -201,6 +202,13 @@ test("replica stability API binds leases to the authenticated player and persist
   });
   assert.equal(register.status, 201);
   const registration = await register.json();
+  const noServiceKey = await fetch(`${base}/register`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token("replica-owner")}`, "content-type": "application/json" },
+    body: JSON.stringify({ replicaId: "no-service-key" })
+  });
+  assert.equal(noServiceKey.status, 403);
+
   assert.equal(registration.requiresSnapshot, true);
   assert.equal(registration.replicaId, "device-a");
   assert.equal(registration.sessionId.length, 43);
