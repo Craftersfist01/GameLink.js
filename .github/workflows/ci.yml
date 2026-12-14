@@ -64,3 +64,11 @@ jobs:
         run: docker build --tag gamelink-backend:ci .
       - name: Build production deployment image
         run: docker build --file deploy/Dockerfile --tag gamelink-backend-production:ci .
+      - name: Validate operations scripts
+        run: bash -n deploy/scripts/backup-postgres.sh deploy/scripts/restore-postgres.sh
+      - name: Validate deployment Compose files
+        run: |
+          cp deploy/.env.example .env
+          docker compose --env-file .env -f deploy/docker-compose.yml config --quiet
+          docker compose --env-file .env -f deploy/docker-compose.yml -f deploy/docker-compose.monitoring.yml --profile monitoring config --quiet
+          rm -f .env
