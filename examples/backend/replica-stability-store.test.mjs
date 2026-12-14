@@ -28,6 +28,14 @@ test("PostgreSQL replica stability store serializes leases and acknowledgements 
     assert.equal(b.sessionId.length, 43);
     assert.notEqual(a.sessionId, b.sessionId);
 
+    const stored = await first.pool.query(
+      "SELECT snapshot::text FROM gamelink_replica_stability WHERE game_id = $1 AND room_id = $2",
+      [gameId, roomId]
+    );
+    assert.equal(stored.rowCount, 1);
+    assert.equal(stored.rows[0].snapshot.includes(a.sessionId), false);
+    assert.equal(stored.rows[0].snapshot.includes(b.sessionId), false);
+
     await first.markSynchronized(gameId, roomId, "replica-a", a.sessionId, { "actor-a": 5 });
     assert.deepEqual(Object.fromEntries(Object.entries(await second.getStableVector(gameId, roomId))), {});
     await second.markSynchronized(gameId, roomId, "replica-b", b.sessionId, { "actor-a": 3 });
