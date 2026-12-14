@@ -499,3 +499,21 @@ MIT. See [LICENSE](./LICENSE).
 ## Deployment
 
 A Docker Compose reference stack for the signaling/authoritative backend, PostgreSQL and Redis is provided in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). It is a starting point only: terminate TLS at a reverse proxy, keep database/cache ports private, configure backups and monitoring, and deploy coturn separately for real-world ICE relay.
+
+
+## Signed CRDT frames and key rotation
+
+For authenticated mesh gossip, configure `MeshCrdtSync` with `requireSignatures: true` and the callbacks from `Ed25519FrameKeyring`:
+
+```ts
+const { keyring, publicKeySpki } = await Ed25519FrameKeyring.generate(playerId, "key-2026-01");
+// Publish publicKeySpki through your authenticated, trusted key-distribution channel.
+const sync = new MeshCrdtSync(room, {
+  requireSignatures: true,
+  signPayload: payload => keyring.signPayload(payload),
+  verifyPayload: (originId, payload, signature) =>
+    keyring.verifyPayload(originId, payload, signature)
+});
+```
+
+A peer's public key must be authenticated out of band before calling `trustPublicKey`. Never trust a key supplied by the same peer whose messages it is meant to verify. During rotation, trust the new key ID first, switch the sender, then revoke the old key ID. The keyring does not provide account authentication, key distribution, revocation broadcasts or secure private-key persistence; integrate those with your server/platform keystore. Ed25519 requires WebCrypto support.
