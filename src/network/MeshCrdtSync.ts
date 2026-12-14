@@ -89,8 +89,11 @@ function validName(value: string): void {
 }
 
 function createId(): string {
-  if (typeof globalThis.crypto?.randomUUID === "function") return globalThis.crypto.randomUUID();
-  return `mesh_${Date.now().toString(36)}_${Math.random().toString(36).slice(2)}`;
+  const cryptoApi = globalThis.crypto;
+  if (!cryptoApi?.getRandomValues) throw new Error("A cryptographically secure random source is required for CRDT frame IDs.");
+  if (typeof cryptoApi.randomUUID === "function") return cryptoApi.randomUUID();
+  const bytes = cryptoApi.getRandomValues(new Uint8Array(16));
+  return "mesh_" + Array.from(bytes, value => value.toString(16).padStart(2, "0")).join("");
 }
 
 /**
