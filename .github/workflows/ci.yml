@@ -62,3 +62,5 @@ jobs:
         run: npm run build:demo
       - name: Build backend container image
         run: docker build --tag gamelink-backend:ci .
+      - name: Build production deployment image
+        run: docker build --file deploy/Dockerfile --tag gamelink-backend-production:ci .
