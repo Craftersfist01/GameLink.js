@@ -17,7 +17,7 @@ printf '%s' "$METRICS_TOKEN" > deploy/monitoring/metrics-token
 chmod 600 deploy/monitoring/metrics-token
 ```
 
-The backend exposes a bearer-token-protected Prometheus endpoint. Metrics include backend availability, WebSocket connections, signaling rooms/clients, SSE subscribers, HTTP request counts, configured database/Redis connections, process uptime and resident memory. Metrics are disabled by default.
+The backend exposes a bearer-token-protected Prometheus endpoint. The token must contain at least 32 bytes and is never committed; the actual `deploy/monitoring/metrics-token` file is git-ignored. Metrics include backend availability, WebSocket connections, signaling rooms/clients, SSE subscribers, HTTP request counts, configured database/Redis connections, process uptime and resident memory. Metrics are disabled by default.
 
 After the base Docker deployment is available, start the monitoring overlay from the repository root:
 
