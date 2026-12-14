@@ -40,3 +40,6 @@ The sample backend does not terminate TLS itself. Do not expose its plain HTTP/W
 ## Signed mesh frame keys
 
 The SDK provides `Ed25519FrameKeyring` as a signing and verification helper. Generate a local key pair, publish its public SPKI value through an authenticated channel, and explicitly trust it on peers. Keep private keys in an OS/browser secure keystore where available. During rotation, distribute and trust the new key before switching senders, then revoke the old key. The keyring is not a PKI: account binding, authenticated distribution, revocation propagation, recovery and private-key storage remain application responsibilities.
+
+
+For a public-facing deployment with automatic HTTPS via Caddy and an optional coturn profile, see the more complete [deploy/README.md](../deploy/README.md). The root-level Compose stack is intended as a minimal backend/PostgreSQL/Redis reference.
