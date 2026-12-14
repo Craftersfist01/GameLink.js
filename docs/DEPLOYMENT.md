@@ -34,3 +34,8 @@ The sample backend does not terminate TLS itself. Do not expose its plain HTTP/W
 ## CRDT replica stability
 
 `ReplicaStabilityTracker` is a library primitive. In a multi-process deployment, the application must persist its exported snapshot in a trusted shared store and serialize membership/acknowledgement updates atomically. Do not create one independent in-memory tracker per backend instance and treat its stable vector as globally safe. Session tokens must be random, unguessable and issued by trusted server code. A replica that expires or loses local state must load a current full snapshot before participating in compaction again.
+
+
+## Signed mesh frame keys
+
+The SDK provides `Ed25519FrameKeyring` as a signing and verification helper. Generate a local key pair, publish its public SPKI value through an authenticated channel, and explicitly trust it on peers. Keep private keys in an OS/browser secure keystore where available. During rotation, distribute and trust the new key before switching senders, then revoke the old key. The keyring is not a PKI: account binding, authenticated distribution, revocation propagation, recovery and private-key storage remain application responsibilities.
