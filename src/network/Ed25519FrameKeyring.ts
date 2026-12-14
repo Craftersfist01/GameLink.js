@@ -12,6 +12,12 @@ function toBase64Url(bytes: Uint8Array): string {
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
 
+function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  const buffer = new ArrayBuffer(bytes.byteLength);
+  new Uint8Array(buffer).set(bytes);
+  return buffer;
+}
+
 function fromBase64Url(value: string): Uint8Array {
   if (!/^[a-zA-Z0-9_-]+$/.test(value)) throw new TypeError("Invalid base64url key or signature.");
   const padded = value.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - value.length % 4) % 4);
@@ -69,7 +75,7 @@ export class Ed25519FrameKeyring {
     }
     validKeyId(keyId);
     const bytes = fromBase64Url(publicKeySpki);
-    const key = await globalThis.crypto.subtle.importKey("spki", bytes, ED25519, true, ["verify"]);
+    const key = await globalThis.crypto.subtle.importKey("spki", toArrayBuffer(bytes), ED25519, true, ["verify"]);
     this.trustKey(playerId, keyId, key);
   }
 
@@ -122,7 +128,7 @@ export class Ed25519FrameKeyring {
     try {
       const signature = fromBase64Url(encodedSignature);
       return await globalThis.crypto.subtle.verify(
-        ED25519, key, signature, new TextEncoder().encode(canonicalPayload)
+        ED25519, key, toArrayBuffer(signature), new TextEncoder().encode(canonicalPayload)
       );
     } catch {
       return false;
