@@ -90,3 +90,29 @@ The optional `replica-stability-store.mjs` adapter persists `ReplicaStabilityTra
 Import `createPostgresReplicaStabilityStore` from `./replica-stability-store.mjs`, call `ensureSchema()`, then use `register(gameId, roomId, replicaId)`, `markSynchronized(...)`, `heartbeat(...)`, `acknowledge(...)` and `getStableVector(...)`. Registration returns a random 256-bit bearer session token; return it only to the authenticated replica over HTTPS and require it for subsequent calls. Keep the token secret and bind replica IDs to the authenticated player in your application layer. The adapter does not expose unauthenticated HTTP routes or decide whether a player is allowed to join a room.
 
 A replica must load and durably merge the current full snapshot before `markSynchronized`. Acknowledge only actor watermarks that are durably applied. Run lease renewal and acknowledgements from trusted server logic. Never accept arbitrary client-supplied watermarks without verifying them against your protocol.
+
+
+## Replica stability API
+
+When `DATABASE_URL` is configured, the backend starts the PostgreSQL replica registry and exposes these authenticated routes under `/api/games/:gameId/rooms/:roomId/replicas`:
+
+| Method | Route | Purpose |
+| --- | --- | --- |
+| POST | `/register` | Register a device replica; returns a 256-bit `sessionId` and `requiresSnapshot: true`. |
+| POST | `/heartbeat` | Renew the lease using `replicaId` and `sessionId`. |
+| POST | `/synchronized` | Mark the replica ready after it has loaded the current full snapshot; send its applied actor watermarks. |
+| POST | `/acknowledge` | Advance actor watermarks after those CRDT changes are durably merged. |
+| GET | `/stable-vector` | Read the minimum watermark across all live synchronized replicas. |
+
+Every route requires the normal player bearer token. The backend namespaces replica IDs by a one-way hash of the authenticated player ID, so another player cannot renew or acknowledge the first player's session even if they know its client-side replica ID. Treat `sessionId` as a secret bearer credential and send it only over HTTPS. A newly registered or expired replica blocks compaction until it has loaded the current full snapshot and calls `/synchronized`.
+
+Example registration:
+
+```sh
+curl -X POST "$API/api/games/demo/rooms/room-1/replicas/register" \
+  -H "Authorization: Bearer $PLAYER_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"replicaId":"browser-installation-1"}'
+```
+
+The server cannot prove that a client-provided watermark reflects durable state. The game application must only call `/synchronized` and `/acknowledge` after validating and durably applying the corresponding CRDT state. Enforce room membership in your game authorization layer before issuing player tokens or allowing these calls.
