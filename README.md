@@ -498,7 +498,7 @@ MIT. See [LICENSE](./LICENSE).
 
 ## Deployment
 
-A Docker Compose reference stack for the signaling/authoritative backend, PostgreSQL and Redis is provided in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). It is a starting point only: terminate TLS at a reverse proxy, keep database/cache ports private, configure backups and monitoring, and deploy coturn separately for real-world ICE relay.
+A simple Docker Compose reference stack for the signaling/authoritative backend, PostgreSQL and Redis is provided in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). For a public deployment with Caddy-managed HTTPS and optional coturn, use [deploy/README.md](deploy/README.md). It is a starting point only: terminate TLS at a reverse proxy, keep database/cache ports private, configure backups and monitoring, and deploy coturn separately for real-world ICE relay.
 
 
 ## Signed CRDT frames and key rotation
