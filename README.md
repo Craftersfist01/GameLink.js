@@ -494,3 +494,8 @@ These are possible future milestones, not capabilities to assume are available t
 ## License
 
 MIT. See [LICENSE](./LICENSE).
+
+
+## Deployment
+
+A Docker Compose reference stack for the signaling/authoritative backend, PostgreSQL and Redis is provided in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). It is a starting point only: terminate TLS at a reverse proxy, keep database/cache ports private, configure backups and monitoring, and deploy coturn separately for real-world ICE relay.
