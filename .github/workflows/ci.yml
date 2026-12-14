@@ -69,6 +69,7 @@ jobs:
       - name: Validate deployment Compose files
         run: |
           cp deploy/.env.example .env
+          cp deploy/monitoring/metrics-token.example deploy/monitoring/metrics-token
           docker compose --env-file .env -f deploy/docker-compose.yml config --quiet
           docker compose --env-file .env -f deploy/docker-compose.yml -f deploy/docker-compose.monitoring.yml --profile monitoring config --quiet
-          rm -f .env
+          rm -f .env deploy/monitoring/metrics-token
