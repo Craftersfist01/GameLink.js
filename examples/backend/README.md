@@ -104,7 +104,7 @@ When `DATABASE_URL` is configured, the backend starts the PostgreSQL replica reg
 | POST | `/acknowledge` | Advance actor watermarks after those CRDT changes are durably merged. |
 | GET | `/stable-vector` | Read the minimum watermark across all live synchronized replicas. |
 
-Every route requires the normal player bearer token. The backend namespaces replica IDs by a one-way hash of the authenticated player ID, so another player cannot renew or acknowledge the first player's session even if they know its client-side replica ID. Treat `sessionId` as a secret bearer credential and send it only over HTTPS. A newly registered or expired replica blocks compaction until it has loaded the current full snapshot and calls `/synchronized`.
+Every route requires the normal player bearer token and the separate `X-GameLink-Replica-Registry-Key` service header. Configure `REPLICA_REGISTRY_SECRET` with at least 32 random bytes. This API is for trusted game/backend servers only; never send this service secret to browser clients. The backend namespaces replica IDs by a one-way hash of the authenticated player ID, so another player cannot renew or acknowledge the first player's session even if they know its client-side replica ID. Treat `sessionId` as a secret bearer credential and send it only over HTTPS. A newly registered or expired replica blocks compaction until it has loaded the current full snapshot and calls `/synchronized`.
 
 Example registration:
 
