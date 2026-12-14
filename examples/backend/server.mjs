@@ -296,7 +296,7 @@ export function createBackendServer({ env = process.env, logger = console } = {}
         signaling: { rooms: hub?.roomCount ?? 0, clients: hub?.clientCount ?? 0 },
         redis: cluster ? "connected" : "not-configured",
         database: roomStore ? "connected" : "not-configured",
-        replicaStability: replicaStabilityStore ? "connected" : "not-configured"
+        replicaStability: !replicaStabilityStore ? "not-configured" : config.replicaRegistrySecret ? "enabled" : "service-key-required"
       });
       return;
     }
