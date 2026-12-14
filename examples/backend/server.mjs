@@ -7,6 +7,7 @@ import { AuthoritativeRoom, SignalingHub } from "../../dist/gamelink.js";
 import { WebSocketServer, WebSocket } from "ws";
 import { createRedisSignalingCluster } from "./redis-cluster.mjs";
 import { createPostgresRoomStore } from "./postgres-store.mjs";
+import { createPostgresReplicaStabilityStore } from "./replica-stability-store.mjs";
 
 function positiveInteger(value, fallback, name) {
   const parsed = value === undefined || value === "" ? fallback : Number(value);
@@ -142,12 +143,21 @@ function validRouteId(value) {
   return typeof value === "string" && value.length > 0 && value.length <= 128;
 }
 
+function scopedReplicaId(playerId, replicaId) {
+  if (typeof replicaId !== "string" || !/^[a-zA-Z0-9._-]{1,95}$/.test(replicaId)) {
+    throw new TypeError("replicaId must be 1-95 characters using letters, numbers, dot, underscore or hyphen.");
+  }
+  const owner = createHash("sha256").update(playerId).digest("hex").slice(0, 32);
+  return owner + ":" + replicaId;
+}
+
 export function createBackendServer({ env = process.env, logger = console } = {}) {
   const config = readConfig(env);
   const socketsPerIp = new Map();
   const sockets = new Set();
   let cluster;
   let roomStore;
+  let replicaStabilityStore;
   let hub;
   let rulesPromise;
   let initialization;
@@ -187,6 +197,8 @@ export function createBackendServer({ env = process.env, logger = console } = {}
       if (config.databaseUrl) {
         roomStore = createPostgresRoomStore(config.databaseUrl, { ssl: config.databaseSsl });
         await roomStore.ensureSchema();
+        replicaStabilityStore = createPostgresReplicaStabilityStore(config.databaseUrl, { ssl: config.databaseSsl });
+        await replicaStabilityStore.ensureSchema();
       }
       hub = new SignalingHub({
         authenticate: token => verifyPlayerToken(token, config.secret),
@@ -278,7 +290,8 @@ export function createBackendServer({ env = process.env, logger = console } = {}
         status: "ok",
         signaling: { rooms: hub?.roomCount ?? 0, clients: hub?.clientCount ?? 0 },
         redis: cluster ? "connected" : "not-configured",
-        database: roomStore ? "connected" : "not-configured"
+        database: roomStore ? "connected" : "not-configured",
+        replicaStability: replicaStabilityStore ? "connected" : "not-configured"
       });
       return;
     }
@@ -314,6 +327,53 @@ export function createBackendServer({ env = process.env, logger = console } = {}
     }
 
     try {
+      if (match[3].startsWith("replicas/")) {
+        if (!replicaStabilityStore) {
+          sendJson(response, 503, { error: "Replica stability API requires DATABASE_URL." }, origin);
+          return;
+        }
+        const action = match[3].slice("replicas/".length);
+        if (action === "stable-vector" && request.method === "GET") {
+          const stableVector = await replicaStabilityStore.getStableVector(gameId, roomId);
+          sendJson(response, 200, { stableVector }, origin);
+          return;
+        }
+        if (request.method !== "POST") {
+          sendJson(response, 405, { error: "Method not allowed." }, origin);
+          return;
+        }
+        const body = await readJsonBody(request, config.maxApiBodyBytes);
+        const replicaId = scopedReplicaId(identity.playerId, body.replicaId);
+        if (action === "register") {
+          const registration = await replicaStabilityStore.register(gameId, roomId, replicaId);
+          sendJson(response, 201, { replicaId: body.replicaId, ...registration }, origin);
+          return;
+        }
+        if (typeof body.sessionId !== "string" || body.sessionId.length < 16 || body.sessionId.length > 256) {
+          sendJson(response, 400, { error: "A valid replica sessionId is required." }, origin);
+          return;
+        }
+        if (action === "heartbeat") {
+          const expiresAt = await replicaStabilityStore.heartbeat(gameId, roomId, replicaId, body.sessionId);
+          sendJson(response, 200, { expiresAt }, origin);
+          return;
+        }
+        if (action === "synchronized" || action === "acknowledge") {
+          if (!body.acknowledged || typeof body.acknowledged !== "object" || Array.isArray(body.acknowledged)) {
+            sendJson(response, 400, { error: "acknowledged must be an actor watermark object." }, origin);
+            return;
+          }
+          if (action === "synchronized") {
+            await replicaStabilityStore.markSynchronized(gameId, roomId, replicaId, body.sessionId, body.acknowledged);
+          } else {
+            await replicaStabilityStore.acknowledge(gameId, roomId, replicaId, body.sessionId, body.acknowledged);
+          }
+          sendJson(response, 200, { accepted: true }, origin);
+          return;
+        }
+        sendJson(response, 404, { error: "Not found." }, origin);
+        return;
+      }
       if (match[3] === "events" && request.method === "GET") {
         const key = roomEventKey(gameId, roomId);
         const subscriber = { response, ready: false, pending: [], lastVersion: -1, closed: false };
@@ -375,8 +435,8 @@ export function createBackendServer({ env = process.env, logger = console } = {}
       sendJson(response, 405, { error: "Method not allowed." }, origin);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      const status = error?.statusCode ?? (/Version conflict/.test(message) ? 409
-        : /not authorized/i.test(message) ? 403
+      const status = error?.statusCode ?? (/Version conflict|already has an active session/i.test(message) ? 409
+        : /not authorized|missing, expired or fenced/i.test(message) ? 403
         : error instanceof TypeError || error instanceof RangeError ? 400 : 500);
       if (response.headersSent) response.destroy();
       else sendJson(response, status, { error: status >= 500 ? "Internal server error." : message }, origin);
@@ -473,6 +533,7 @@ export function createBackendServer({ env = process.env, logger = console } = {}
       await new Promise(resolveClose => wss.close(() => resolveClose()));
       if (server.listening) await new Promise((resolveClose, reject) =>
         server.close(error => error ? reject(error) : resolveClose()));
+      if (replicaStabilityStore) await replicaStabilityStore.close();
       if (roomStore) await roomStore.close();
       else if (cluster) await cluster.close();
     }
