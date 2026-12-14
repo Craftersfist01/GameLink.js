@@ -517,3 +517,6 @@ const sync = new MeshCrdtSync(room, {
 ```
 
 A peer's public key must be authenticated out of band before calling `trustPublicKey`. Never trust a key supplied by the same peer whose messages it is meant to verify. During rotation, trust the new key ID first, switch the sender, then revoke the old key ID. The keyring does not provide account authentication, key distribution, revocation broadcasts or secure private-key persistence; integrate those with your server/platform keystore. Ed25519 requires WebCrypto support.
+
+
+For protected Prometheus metrics, Grafana dashboards and PostgreSQL backup/restore scripts, see [deploy/monitoring/README.md](deploy/monitoring/README.md). Monitoring is opt-in and its ports are localhost-only by default.
