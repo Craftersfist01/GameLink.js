@@ -10,6 +10,9 @@ describe("Ed25519FrameKeyring", () => {
     const payload = JSON.stringify({ room: "r1", version: 7, state: { score: 12 } });
     const signature = await alice.keyring.signPayload(payload);
     expect(await bob.keyring.verifyPayload("alice", payload, signature)).toBe(true);
+    await bob.keyring.trustPublicKey("alice", "alias-key", alice.publicKeySpki);
+    const aliasedEnvelope = "alias-key." + signature.slice(signature.lastIndexOf(".") + 1);
+    expect(await bob.keyring.verifyPayload("alice", payload, aliasedEnvelope)).toBe(false);
     expect(await bob.keyring.verifyPayload("mallory", payload, signature)).toBe(false);
     expect(await bob.keyring.verifyPayload("alice", payload + " ", signature)).toBe(false);
     expect(await bob.keyring.verifyPayload("alice", payload, "unknown.bad-signature")).toBe(false);
