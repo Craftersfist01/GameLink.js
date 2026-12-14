@@ -40,6 +40,33 @@ describe("AuthoritativeClient", () => {
     expect(getToken).toHaveBeenCalledTimes(2);
   });
 
+  it("subscribes to versioned snapshots from an authenticated SSE response", async () => {
+    const requests: Array<{ url: string; init?: RequestInit }> = [];
+    const encoder = new TextEncoder();
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode("retry: 2000\r\n\r\nid: 3\r\nevent: snapshot\r\ndata: " + JSON.stringify(snapshot) + "\r\n\r\n" + "id: 3\n" + "data: " + JSON.stringify(snapshot) + "\n\n" + "id: 2\n" + "data: " + JSON.stringify({ ...snapshot, version: 2 }) + "\n\n" + "id: 4\n" + "data: " + JSON.stringify({"roomId":"room-1","version":4,"state":{"score":10},"updatedAt":123,"recentOperations":[{"playerId":"p1","operationId":"op-1"}]}) + "\n\n"));
+        controller.close();
+      }
+    });
+    const client = new AuthoritativeClient({
+      baseUrl: "https://api.example.test",
+      gameId: "game",
+      roomId: "room",
+      getToken: () => "stream-token",
+      fetcher: async (input, init) => {
+        requests.push({ url: String(input), init });
+        return new Response(stream, { status: 200, headers: { "content-type": "text/event-stream" } });
+      }
+    });
+    const received: unknown[] = [];
+    await client.subscribe(value => received.push(value));
+    expect(received).toEqual([snapshot, {"roomId":"room-1","version":4,"state":{"score":10},"updatedAt":123,"recentOperations":[{"playerId":"p1","operationId":"op-1"}]}]);
+    expect(requests[0].url).toBe("https://api.example.test/api/games/game/rooms/room/events");
+    expect(new Headers(requests[0].init?.headers).get("authorization")).toBe("Bearer stream-token");
+    expect(new Headers(requests[0].init?.headers).get("accept")).toBe("text/event-stream");
+  });
+
   it("surfaces authoritative version conflicts with the HTTP status", async () => {
     const client = new AuthoritativeClient({
       baseUrl: "https://api.example.test",
