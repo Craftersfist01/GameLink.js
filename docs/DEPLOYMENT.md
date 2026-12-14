@@ -7,6 +7,7 @@ The repository includes a Docker image and a Docker Compose reference stack for 
 1. Copy `.env.compose.example` to `.env`.
 2. Replace every placeholder with a unique random secret. Use URL-safe hexadecimal values for `POSTGRES_PASSWORD` and `REDIS_PASSWORD` because they are embedded in connection URLs.
 3. Set `ALLOWED_ORIGINS` to the exact HTTPS origins serving your game. Do not use wildcards.
+4. Set `REPLICA_REGISTRY_SECRET` to a separate random secret of at least 32 bytes. Keep it only on trusted game/backend servers; never include it in browser code.
 4. Start the stack:
 
 ```sh
