@@ -31,6 +31,10 @@ function readConfig(env) {
   if (!Number.isSafeInteger(port) || port < 0 || port > 65535) throw new TypeError("PORT must be an integer from 0 to 65535.");
   const turnUrls = (env.TURN_URLS ?? "").split(",").map(value => value.trim()).filter(Boolean);
   const turnSecret = env.TURN_SHARED_SECRET ?? "";
+  const replicaRegistrySecret = env.REPLICA_REGISTRY_SECRET ?? "";
+  if (replicaRegistrySecret && Buffer.byteLength(replicaRegistrySecret, "utf8") < 32) {
+    throw new Error("REPLICA_REGISTRY_SECRET must contain at least 32 bytes when configured.");
+  }
   if (turnUrls.some(url => !/^turns?:/i.test(url))) throw new Error("TURN_URLS entries must use turn: or turns: schemes.");
   if (turnUrls.length > 0 && Buffer.byteLength(turnSecret, "utf8") < 32) {
     throw new Error("TURN_SHARED_SECRET must contain at least 32 bytes when TURN_URLS is configured.");
@@ -48,6 +52,7 @@ function readConfig(env) {
     messageRateWindowMs: positiveInteger(env.MESSAGE_RATE_WINDOW_MS, 10_000, "MESSAGE_RATE_WINDOW_MS"),
     heartbeatIntervalMs: positiveInteger(env.HEARTBEAT_INTERVAL_MS, 30_000, "HEARTBEAT_INTERVAL_MS"),
     turnUrls, turnSecret, turnTtlSeconds: positiveInteger(env.TURN_TTL_SECONDS, 600, "TURN_TTL_SECONDS"),
+    replicaRegistrySecret,
     redisUrl: env.REDIS_URL ?? "",
     databaseUrl: env.DATABASE_URL ?? "",
     databaseSsl: env.DATABASE_SSL === "true",
@@ -314,6 +319,21 @@ export function createBackendServer({ env = process.env, logger = console } = {}
     let identity;
     try { identity = verifyPlayerToken(bearer[1], config.secret); }
     catch { sendJson(response, 401, { error: "Authentication failed." }, origin); return; }
+
+    if (match[3].startsWith("replicas/")) {
+      const expected = Buffer.from(config.replicaRegistrySecret, "utf8");
+      const provided = Buffer.from(
+        typeof request.headers["x-gamelink-replica-registry-key"] === "string"
+          ? request.headers["x-gamelink-replica-registry-key"] : "",
+        "utf8"
+      );
+      if (expected.length < 32 || provided.length !== expected.length || !timingSafeEqual(provided, expected)) {
+        sendJson(response, config.replicaRegistrySecret ? 403 : 503, {
+          error: config.replicaRegistrySecret ? "Replica registry service authentication failed." : "Replica registry API is disabled."
+        }, origin);
+        return;
+      }
+    }
 
     if (cluster?.consumeRateLimit) {
       try {
