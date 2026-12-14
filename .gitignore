@@ -10,3 +10,6 @@ coverage/
 .idea/
 examples/pairing-demo/dist/
 deploy/certificates/
+
+deploy/monitoring/metrics-token
+backups/
