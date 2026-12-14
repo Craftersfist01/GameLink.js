@@ -15,7 +15,8 @@ This document distinguishes implemented SDK/reference-backend capabilities from 
 - Reference Node.js signaling backend, HMAC player-token verification, origin controls, connection/message/API limits, optional coturn REST credentials and health endpoint.
 - PostgreSQL authoritative room operations with idempotency, version checks and transaction-scoped room write serialization.
 - Authenticated SSE snapshot subscriptions, initial snapshot delivery, heartbeats, per-room subscriber limits, version filtering and Redis cross-instance notification; the SDK client handles LF/CRLF framing and stale snapshot suppression.
-- CI workflow for typecheck, demo typecheck, unit tests, build, backend integration tests, dependency audit, demo build and backend Docker image build.
+- Protected Prometheus metrics, provisioned Grafana dashboard, and explicit PostgreSQL backup/restore scripts with local retention.
+- CI workflow for typecheck, demo typecheck, unit tests, build, backend integration tests, dependency audit, demo build and both backend Docker image builds.
 - Docker image and Compose reference stack for backend, PostgreSQL and Redis; a separate Caddy HTTPS and optional coturn deployment profile is provided under `deploy/`.
 
 ## Still application- or infrastructure-dependent
@@ -25,7 +26,7 @@ This document distinguishes implemented SDK/reference-backend capabilities from 
 3. **Watermark production:** derive actor watermarks from the application's actual CRDT operation/snapshot protocol. Never acknowledge a sequence merely because a frame was received; acknowledge only after the state is durably merged.
 4. **Key operations:** deploy authenticated public-key distribution, signed key manifests, revocation broadcasts and secure private-key persistence. `Ed25519FrameKeyring` supplies signing, verification, key-ID overlap during rotation and local revocation, but is not a PKI.
 5. **TURN operations:** deploy and monitor coturn, configure public relay ranges/firewalls and test UDP/TCP/TLS fallback on real networks.
-6. **Production platform:** TLS reverse proxy, durable backups, HA database/cache, secret manager, monitoring, alerting, log retention, capacity planning and disaster-recovery exercises.
+6. **Production platform:** schedule the backup script, configure encrypted off-host retention and alerting, then test restores; add HA database/cache, secret manager, log retention, capacity planning and disaster-recovery exercises. Prometheus/Grafana and backup/restore scripts are provided but require operator configuration.
 7. **Validation:** run browser/device/NAT compatibility, multi-instance failover, load/soak, reconnect storms and security tests in the target environment.
 8. **Release:** review API stability, semantic versioning, changelog, package provenance and publish workflow before a public release.
 
