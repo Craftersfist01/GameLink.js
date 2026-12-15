@@ -520,5 +520,14 @@ A peer's public key must be authenticated out of band before calling `trustPubli
 
 For application-managed key distribution, `SignedKeyManifestAuthority` signs versioned manifests and `SignedKeyManifestVerifier` verifies them against a pinned authority public key before applying trusted keys and revocations to a keyring. Manifests include an expiry and monotonically increasing per-player sequence to reject expired or replayed manifests. The verifier exposes `exportState()` and `restoreState()` for durable anti-rollback/revocation storage; restore this state before accepting manifests after a restart. The signer exposes `provisioningPrivateKeyPkcs8` once generated: store it immediately in a server-side secret manager/HSM, discard the in-memory provisioning string, and rehydrate with `SignedKeyManifestAuthority.importPrivateKey`. Never ship the signing key to clients.
 
+The reference backend also exposes a PostgreSQL-backed signed key manifest service when `GAMELINK_MANIFEST_PRIVATE_KEY` and `GAMELINK_MANIFEST_PUBLIC_KEY` are configured. They are base64url-encoded DER PKCS#8 private and SPKI public keys and must form a matching Ed25519 pair. Keep the private key in a server-side secret manager; never expose it to browsers.
+
+- `POST /api/me/key-manifest` with `{ "keyId": "...", "publicKeySpki": "..." }` publishes the authenticated player's key.
+- `DELETE /api/me/key-manifest/:keyId` revokes one of that player's active keys.
+- `GET /api/players/:playerId/key-manifest` retrieves the signed manifest.
+- `GET /api/players/:playerId/key-manifest/events` streams updates over SSE; Redis Pub/Sub forwards them between backend instances when clustering is enabled.
+
+Clients must pin the authority public key out of band and pass each envelope to `SignedKeyManifestVerifier.apply()`. Persist `exportState()` and restore it before accepting manifests after restart. A signed manifest proves that the configured authority approved the keys; it does not replace account authorization or secure storage of the authority private key.
+
 
 For protected Prometheus metrics, Grafana dashboards and PostgreSQL backup/restore scripts, see [deploy/monitoring/README.md](deploy/monitoring/README.md). Monitoring is opt-in and its ports are localhost-only by default.
