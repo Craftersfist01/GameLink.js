@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   createPairingInvite,
   parsePairingInvite,
-  serializePairingInvite
+  serializePairingInvite,
+  createPairingInviteUrl,
+  parsePairingInviteUrl
 } from "../src/network/PairingInvite";
 import { serializeSignal } from "../src/network/protocol";
 
@@ -25,6 +27,31 @@ describe("PairingInvite", () => {
       createdAt: 1_000,
       expiresAt: 31_000
     });
+  });
+
+  it("creates and parses shareable links without sending invite data in the request URL", () => {
+    const invite = createPairingInvite({
+      role: "offer", fromPlayerId: "host", signal: offerSignal,
+      now: 1_000, ttlMs: 30_000
+    });
+    const link = createPairingInviteUrl(invite, "https://game.example/join?source=share");
+    const parsedUrl = new URL(link);
+    expect(parsedUrl.pathname).toBe("/join");
+    expect(parsedUrl.searchParams.get("source")).toBe("share");
+    expect(parsedUrl.search).not.toContain("gamelink-invite");
+    expect(parsePairingInviteUrl(link, { now: 2_000 })).toEqual(invite);
+    expect(parsePairingInviteUrl("https://game.example/join")).toBeNull();
+  });
+
+  it("rejects malformed or duplicate invite URL fragments and non-web URLs", () => {
+    expect(() => createPairingInviteUrl(
+      createPairingInvite({ role: "offer", fromPlayerId: "host", signal: offerSignal }),
+      "javascript:alert(1)"
+    )).toThrow("HTTP(S)");
+    expect(() => parsePairingInviteUrl("https://game.example/#gamelink-invite=bad")).toThrow();
+    expect(() => parsePairingInviteUrl(
+      "https://game.example/#gamelink-invite=%7B%7D&gamelink-invite=%7B%7D"
+    )).toThrow("exactly one");
   });
 
   it("requires a distinct target for answer invites", () => {
