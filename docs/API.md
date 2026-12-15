@@ -814,6 +814,7 @@ const signaling = new SignalingClient({
 });
 
 let joined: Awaited<ReturnType<typeof signaling.connect>> | undefined;
+const peers = new Map<string, PeerConnection>();
 
 signaling.on("peer-joined", async ({ playerId }) => {
   if (!joined) return;
@@ -823,8 +824,8 @@ signaling.on("peer-joined", async ({ playerId }) => {
     playerId: joined.playerId,
     iceServers: joined.iceServers
   });
-  const offer = await peer.createOffer();
-  signaling.sendOffer(playerId, offer);
+  peers.set(playerId, peer);
+  signaling.sendOffer(playerId, await peer.createOffer());
 });
 
 signaling.on("offer", async ({ fromPlayerId, signal }) => {
@@ -835,8 +836,17 @@ signaling.on("offer", async ({ fromPlayerId, signal }) => {
     playerId: joined.playerId,
     iceServers: joined.iceServers
   });
-  const answer = await peer.acceptOffer(signal);
-  signaling.sendAnswer(fromPlayerId, answer);
+  peers.set(fromPlayerId, peer);
+  signaling.sendAnswer(fromPlayerId, await peer.acceptOffer(signal));
+});
+
+signaling.on("answer", async ({ fromPlayerId, signal }) => {
+  await peers.get(fromPlayerId)?.acceptAnswer(signal);
+});
+
+signaling.on("peer-left", ({ playerId }) => {
+  peers.get(playerId)?.close();
+  peers.delete(playerId);
 });
 
 joined = await signaling.connect();
