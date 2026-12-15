@@ -148,7 +148,7 @@ test("authenticated key manifest API publishes, serves and revokes signed public
   assert.equal(badProof.status, 403);
   const proof = signChallenge(
     null,
-    Buffer.from("GameLink-Key-Registration\\n" + playerId + "\\n" + "device-key-1" + "\\n" + publicKeySpki),
+    Buffer.from("GameLink-Key-Registration\n" + playerId + "\n" + "device-key-1" + "\n" + publicKeySpki),
     frameKey.privateKey
   ).toString("base64url");
   const publish = await fetch(`${httpUrl}/api/me/key-manifest`, {
@@ -186,7 +186,7 @@ test("authenticated key manifest API publishes, serves and revokes signed public
   const secondPublicKeySpki = secondFrameKey.publicKey.export({ format: "der", type: "spki" }).toString("base64url");
   const secondProof = signChallenge(
     null,
-    Buffer.from("GameLink-Key-Registration\\n" + playerId + "\\n" + "device-key-2" + "\\n" + secondPublicKeySpki),
+    Buffer.from("GameLink-Key-Registration\n" + playerId + "\n" + "device-key-2" + "\n" + secondPublicKeySpki),
     secondFrameKey.privateKey
   ).toString("base64url");
   const publishSecond = await fetch(`${httpUrl}/api/me/key-manifest`, {
