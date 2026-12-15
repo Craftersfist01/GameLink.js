@@ -41,9 +41,9 @@ export class ReplicaStabilityClient {
   private readonly baseUrl: string;
   private readonly fetcher: typeof fetch;
   private readonly heartbeatIntervalMs: number;
-  private registration?: ReplicaRegistration;
-  private startPromise?: Promise<ReplicaRegistration>;
-  private heartbeatTimer?: ReturnType<typeof setInterval>;
+  private registration: ReplicaRegistration | undefined;
+  private startPromise: Promise<ReplicaRegistration> | undefined;
+  private heartbeatTimer: ReturnType<typeof setInterval> | undefined;
   private heartbeatInFlight = false;
   private stopped = false;
 
@@ -129,7 +129,7 @@ export class ReplicaStabilityClient {
       replicaId: registration.replicaId,
       sessionId: registration.sessionId
     });
-    if (!isRecord(value) || !Number.isSafeInteger(value.expiresAt)) {
+    if (!isRecord(value) || typeof value.expiresAt !== "number" || !Number.isSafeInteger(value.expiresAt)) {
       throw new TypeError("Replica registry returned an invalid heartbeat response.");
     }
     return value.expiresAt as number;
