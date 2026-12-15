@@ -356,16 +356,16 @@ test("authoritative HTTP API persists actions and deduplicates operation IDs", {
 test("replica stability API binds leases to the authenticated player and persists watermarks", {
   skip: !process.env.TEST_DATABASE_URL
 }, async t => {
+  const gameId = "replica-api-test";
+  const roomId = randomUUID();
   const { app, httpUrl, url } = await start({ DATABASE_URL: process.env.TEST_DATABASE_URL, REPLICA_REGISTRY_SECRET: registrySecret });
   t.after(() => app.close());
   const socket = new WebSocket(url, { origin });
   t.after(() => socket.close());
   await new Promise((resolve, reject) => { socket.once("open", resolve); socket.once("error", reject); });
   const joined = nextMessage(socket);
-  socket.send(JSON.stringify({ protocol: "gamelink-signaling", version: 1, type: "join", gameId: "replica-api-test", roomId: "room-placeholder", token: token("replica-owner") }));
+  socket.send(JSON.stringify({ protocol: "gamelink-signaling", version: 1, type: "join", gameId, roomId, token: token("replica-owner") }));
   await joined;
-  const gameId = "replica-api-test";
-  const roomId = "room-placeholder";
   const base = `${httpUrl}/api/games/${gameId}/rooms/${roomId}/replicas`;
   const auth = playerId => ({ authorization: `Bearer ${token(playerId)}`, "x-gamelink-replica-registry-key": registrySecret, "content-type": "application/json" });
   const playerAuth = playerId => ({ authorization: `Bearer ${token(playerId)}`, "content-type": "application/json" });
@@ -457,6 +457,13 @@ test("replica stability API binds leases to the authenticated player and persist
     body: JSON.stringify({ replicaId: "device-a" })
   });
   assert.equal(otherOwner.status, 201);
+  const otherRegistration = await otherOwner.json();
+  const otherLeave = await fetch(`${base}/unregister`, {
+    method: "POST",
+    headers: playerAuth("different-player"),
+    body: JSON.stringify({ replicaId: "device-a", sessionId: otherRegistration.sessionId })
+  });
+  assert.equal(otherLeave.status, 200);
 });
  
 test("PostgreSQL advisory locks serialize operations across backend instances", {
