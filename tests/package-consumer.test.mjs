@@ -58,6 +58,16 @@ test("npm package contains all advertised runtime and type entry files", () => {
   assert.ok(result.size > 0);
 });
 
+test("plain HTML example resolves the locally installed package bundle", async () => {
+  const html = await readFile(new URL("../examples/html/index.html", import.meta.url), "utf8");
+  assert.match(html, /src="\.\/node_modules\/@gamelink-js\/core\/dist\/gamelink\.global\.js"/);
+  const installedBundle = await readFile(
+    new URL("../examples/html/node_modules/@gamelink-js/core/dist/gamelink.global.js", import.meta.url),
+    "utf8"
+  );
+  assert.match(installedBundle, /GameLink/);
+});
+
 test("package browser and CDN metadata point to built files", async () => {
   const packageJson = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
   assert.equal(packageJson.browser, "./dist/gamelink.js");
