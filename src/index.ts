@@ -122,3 +122,21 @@ export type { WebRTCTransportAdapterOptions, WebRTCTransportConnector } from "./
 
 export { TransportRoom } from "./network/TransportRoom";
 export type { TransportRoomOptions, TransportRoomEvents, TransportRoomBroadcastResult } from "./network/TransportRoom";
+
+
+export {
+  PAIRING_INVITE_KIND,
+  PAIRING_INVITE_VERSION,
+  DEFAULT_PAIRING_INVITE_TTL_MS,
+  DEFAULT_PAIRING_INVITE_MAX_BYTES,
+  createPairingInvite,
+  serializePairingInvite,
+  parsePairingInvite
+} from "./network/PairingInvite";
+export type {
+  PairingInvite,
+  PairingOfferInvite,
+  PairingAnswerInvite,
+  CreatePairingInviteOptions,
+  ParsePairingInviteOptions
+} from "./network/PairingInvite";
