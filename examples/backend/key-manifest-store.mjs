@@ -189,7 +189,12 @@ export function createPostgresKeyManifestStore(
         "SELECT envelope FROM gamelink_key_manifests WHERE player_id = $1",
         [playerId]
       );
-      return result.rows[0]?.envelope ?? null;
+      const envelope = result.rows[0]?.envelope ?? null;
+      if (!envelope) return null;
+      if (envelope.manifest?.expiresAt > now()) return envelope;
+      // Refresh expired manifests with a higher sequence so reconnecting clients
+      // can recover without allowing a stale envelope to be replayed.
+      return mutate(playerId, () => true);
     },
     async close() {
       await pool.end();
