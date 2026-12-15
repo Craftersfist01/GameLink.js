@@ -79,6 +79,33 @@ export class Ed25519FrameKeyring {
     this.trustKey(playerId, keyId, key);
   }
 
+  /**
+   * Replace one player's trusted key set atomically from authenticated manifest state.
+   * Existing keys not present in the new set are removed.
+   */
+  async replaceTrustedPublicKeys(
+    playerId: string,
+    entries: Array<{ keyId: string; publicKeySpki: string }>
+  ): Promise<void> {
+    if (typeof playerId !== "string" || playerId.length < 1 || playerId.length > 128) {
+      throw new TypeError("playerId must contain between 1 and 128 characters.");
+    }
+    if (!Array.isArray(entries) || entries.length > 4) {
+      throw new RangeError("Trusted public key set must contain at most four keys.");
+    }
+    const imported = new Map<string, CryptoKey>();
+    for (const entry of entries) {
+      if (!entry || typeof entry !== "object") throw new TypeError("Invalid trusted public key entry.");
+      validKeyId(entry.keyId);
+      if (imported.has(entry.keyId)) throw new TypeError("Duplicate trusted key ID.");
+      const bytes = fromBase64Url(entry.publicKeySpki);
+      const key = await globalThis.crypto.subtle.importKey("spki", toArrayBuffer(bytes), ED25519, true, ["verify"]);
+      imported.set(entry.keyId, key);
+    }
+    if (imported.size === 0) this.trustedKeys.delete(playerId);
+    else this.trustedKeys.set(playerId, imported);
+  }
+
   /** Trust an already imported Ed25519 public key from a trusted source. */
   trustKey(playerId: string, keyId: string, publicKey: CryptoKey): void {
     if (typeof playerId !== "string" || playerId.length < 1 || playerId.length > 128) {
