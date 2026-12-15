@@ -46,7 +46,11 @@ test("npm package contains all advertised runtime and type entry files", () => {
     cwd: new URL("../", import.meta.url),
     encoding: "utf8"
   });
-  const result = JSON.parse(output)[0];
+  // npm may print prepare/build lifecycle output before the JSON pack report.
+  const jsonLine = output.lastIndexOf("\n[");
+  const jsonStart = jsonLine >= 0 ? jsonLine + 1 : output.indexOf("[");
+  assert.notEqual(jsonStart, -1, "npm pack did not return its JSON report");
+  const result = JSON.parse(output.slice(jsonStart).trim())[0];
   const files = new Set(result.files.map(file => file.path));
   for (const path of ["dist/gamelink.js", "dist/gamelink.cjs", "dist/gamelink.global.js", "dist/gamelink.d.ts"]) {
     assert.ok(files.has(path), `npm package is missing ${path}`);
