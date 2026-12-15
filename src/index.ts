@@ -36,6 +36,8 @@ export { ReplicaStabilityClient, ReplicaStabilityClientError } from "./network/R
 export type { ReplicaStabilityClientOptions, ReplicaStabilityClientEvents, ReplicaRegistration } from "./network/ReplicaStabilityClient";
 export { Ed25519FrameKeyring } from "./network/Ed25519FrameKeyring";
 export { SignedKeyManifestAuthority, SignedKeyManifestVerifier } from "./network/SignedKeyManifest";
+export { SignedKeyManifestClient, SignedKeyManifestClientError } from "./network/SignedKeyManifestClient";
+export type { SignedKeyManifestClientOptions, SignedKeyManifestSubscribeOptions } from "./network/SignedKeyManifestClient";
 export type { SignedKeyManifest, SignedKeyManifestEntry, SignedKeyManifestEnvelope, SignedKeyManifestVerifierState } from "./network/SignedKeyManifest";
 export type { ReplicaAckVector, ReplicaStabilityMember, ReplicaStabilitySnapshot, ReplicaStabilityOptions } from "./network/ReplicaStabilityTracker";
 export type { GCounterState, ORSetState, ORSetEntry, ORSetRemovedRange, CrdtChangeListener } from "./network/Crdt";
