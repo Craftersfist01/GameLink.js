@@ -17,7 +17,7 @@ This document distinguishes implemented SDK/reference-backend capabilities from 
 - Authenticated SSE snapshot subscriptions, initial snapshot delivery, heartbeats, per-room subscriber limits, version filtering and Redis cross-instance notification; the SDK client handles LF/CRLF framing and stale snapshot suppression.
 - Protected Prometheus metrics, provisioned Grafana dashboard, PostgreSQL backup/restore scripts, plus an age-encrypted rclone off-site backup script and daily systemd timer.
 - PostgreSQL-backed signed key manifest publication/revocation API, authenticated manifest retrieval and SSE updates; Redis Pub/Sub distributes manifest events across backend instances when clustering is enabled.
-- CI workflow for typecheck, demo typecheck, unit tests, build, backend integration tests, dependency audit, demo build, both backend Docker image builds and backup script syntax.
+- CI workflow for typecheck, demo typecheck, unit tests, ESM/CommonJS/IIFE package consumer tests, a locally installed plain-HTML consumer test, backend integration tests, dependency audit, demo build, both backend Docker image builds and backup script syntax.
 - Docker image and Compose reference stack for backend, PostgreSQL and Redis; a separate Caddy HTTPS and optional coturn deployment profile is provided under `deploy/`.
 
 ## Still application- or infrastructure-dependent
