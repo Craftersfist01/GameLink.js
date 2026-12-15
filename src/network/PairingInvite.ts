@@ -105,6 +105,7 @@ export function serializePairingInvite(invite: PairingInvite, maxBytes = DEFAULT
     throw new RangeError("maxBytes must be a positive safe integer.");
   }
   const encoded = JSON.stringify(invite);
+  if (encoded === undefined) throw new TypeError("Pairing invite is not serializable.");
   if (new TextEncoder().encode(encoded).byteLength > maxBytes) {
     throw new RangeError("GameLink pairing invite exceeds the configured maximum size.");
   }
