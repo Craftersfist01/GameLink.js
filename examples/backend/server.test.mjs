@@ -182,7 +182,6 @@ test("authenticated key manifest API publishes, serves and revokes signed public
   const rotatedManifestEvent = await nextManifestEvent();
   assert.equal(rotatedManifestEvent.manifest.sequence, 2);
   assert.equal(rotatedManifestEvent.manifest.keys.length, 2);
-  controller.abort();
 
   const stolen = await fetch(`${httpUrl}/api/me/key-manifest/device-key-1`, {
     method: "DELETE",
@@ -199,6 +198,10 @@ test("authenticated key manifest API publishes, serves and revokes signed public
   });
   assert.equal(revoke.status, 200);
   const revokedEnvelope = await revoke.json();
+  const revokedManifestEvent = await nextManifestEvent();
+  assert.equal(revokedManifestEvent.manifest.sequence, 3);
+  assert.deepEqual(revokedManifestEvent.manifest.revokedKeyIds, ["device-key-1"]);
+  controller.abort();
   assert.equal(revokedEnvelope.manifest.sequence, 3);
   assert.deepEqual(revokedEnvelope.manifest.keys.map(entry => entry.keyId), ["device-key-2"]);
   assert.deepEqual(revokedEnvelope.manifest.revokedKeyIds, ["device-key-1"]);
