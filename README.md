@@ -522,6 +522,8 @@ These are possible future milestones, not capabilities to assume are available t
 - [Current API](./docs/API.md)
 - [Network and trust boundaries](./docs/NETWORK-AND-TRUST.md)
 - [Project context for contributors and AI agents](./PROJECT_CONTEXT.md)
+- [Platform strategy and adapter requirements](./docs/PLATFORM-STRATEGY.md)
+- [Plain HTML example](./examples/html/index.html)
 
 ## License
 
