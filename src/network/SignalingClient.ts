@@ -23,6 +23,7 @@ export interface SignalingClientOptions {
   discoverable?: boolean;
   roomName?: string;
   connectTimeoutMs?: number;
+  maxMessageBytes?: number;
   createWebSocket?: (url: string) => SignalingClientSocket;
 }
 
@@ -81,6 +82,10 @@ export class SignalingClient {
     if (options.connectTimeoutMs !== undefined
       && (!Number.isSafeInteger(options.connectTimeoutMs) || options.connectTimeoutMs <= 0)) {
       throw new RangeError("connectTimeoutMs must be a positive safe integer.");
+    }
+    if (options.maxMessageBytes !== undefined
+      && (!Number.isSafeInteger(options.maxMessageBytes) || options.maxMessageBytes <= 0)) {
+      throw new RangeError("maxMessageBytes must be a positive safe integer.");
     }
   }
 
@@ -257,11 +262,15 @@ export class SignalingClient {
     if (!socket || socket.readyState !== 1 || this.closed) {
       throw new Error("Signaling WebSocket is not open.");
     }
-    socket.send(JSON.stringify({
+    const encoded = JSON.stringify({
       protocol: SIGNAL_PROTOCOL,
       version: SIGNAL_VERSION,
       ...payload
-    }));
+    });
+    if (new TextEncoder().encode(encoded).byteLength > (this.options.maxMessageBytes ?? 64 * 1024)) {
+      throw new RangeError("Signaling message exceeds the configured maximum size.");
+    }
+    socket.send(encoded);
   }
 
   private handleMessage(value: unknown): SignalingJoinResult | undefined {
@@ -280,7 +289,7 @@ export class SignalingClient {
       throw new Error("Signaling server message belongs to a different game or room.");
     }
     if (message.type === "joined") {
-      if (typeof message.playerId !== "string" || !Array.isArray(message.peers)
+      if (typeof message.playerId !== "string" || !message.playerId.trim() || !Array.isArray(message.peers)
         || !message.peers.every(peer => typeof peer === "string")
         || !Array.isArray(message.iceServers)) {
         throw new TypeError("Invalid signaling join response.");
