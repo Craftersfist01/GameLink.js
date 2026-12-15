@@ -780,8 +780,11 @@ const signaling = new SignalingClient({
   roomName: "Friday co-op"
 });
 
+let joined: Awaited<ReturnType<typeof signaling.connect>> | undefined;
+
 signaling.on("peer-joined", async ({ playerId }) => {
   // The host creates the peer connection and sends the offer through signaling.
+  if (!joined) return;
   const peer = new PeerConnection({
     gameId: "my-game",
     roomId: "room-123",
@@ -794,6 +797,7 @@ signaling.on("peer-joined", async ({ playerId }) => {
 
 signaling.on("offer", async ({ fromPlayerId, signal }) => {
   // The joining player accepts the offer and returns an answer.
+  if (!joined) return;
   const peer = new PeerConnection({
     gameId: "my-game",
     roomId: "room-123",
@@ -804,7 +808,7 @@ signaling.on("offer", async ({ fromPlayerId, signal }) => {
   signaling.sendAnswer(fromPlayerId, answer);
 });
 
-const joined = await signaling.connect();
+joined = await signaling.connect();
 console.log(joined.playerId, joined.peers);
 ```
 
