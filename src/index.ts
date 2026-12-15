@@ -32,6 +32,8 @@ export { StateSync } from "./network/StateSync";
 export type { StateSyncOptions, StateSyncEvents, SyncOperation, SyncRecord, SyncSnapshot } from "./network/StateSync";
 export { GCounter, ORSet, canonicalJson } from "./network/Crdt";
 export { ReplicaStabilityTracker } from "./network/ReplicaStabilityTracker";
+export { ReplicaStabilityClient, ReplicaStabilityClientError } from "./network/ReplicaStabilityClient";
+export type { ReplicaStabilityClientOptions, ReplicaStabilityClientEvents, ReplicaRegistration } from "./network/ReplicaStabilityClient";
 export { Ed25519FrameKeyring } from "./network/Ed25519FrameKeyring";
 export { SignedKeyManifestAuthority, SignedKeyManifestVerifier } from "./network/SignedKeyManifest";
 export type { SignedKeyManifest, SignedKeyManifestEntry, SignedKeyManifestEnvelope, SignedKeyManifestVerifierState } from "./network/SignedKeyManifest";
