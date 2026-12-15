@@ -58,6 +58,7 @@ describe("ReplicaStabilityTracker", () => {
     tracker.markSynchronized("replica-a", sessionA, { "actor-a": 5 });
     expect(() => tracker.unregister("replica-a", sessionB)).toThrow("fenced");
     expect(tracker.unregister("replica-a", sessionA)).toBe(true);
+    expect(tracker.unregister("replica-a", sessionA)).toBe(false);
     expect(tracker.exportSnapshot().epoch).toBe(registration.epoch + 1);
     expect(tracker.getStableVector()).toEqual({});
     expect(() => tracker.heartbeat("replica-a", sessionA)).toThrow("fenced");
