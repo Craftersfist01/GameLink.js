@@ -1,4 +1,5 @@
 import { EventEmitter } from "../core/EventEmitter";
+import type { SignalingRoomSummary } from "../network/RoomDiscovery";
 
 export interface SignalingIdentity { playerId: string; }
 export interface SignalingIceServer {
@@ -16,13 +17,6 @@ export interface SignalingJoinContext {
   gameId: string;
   roomId: string;
   playerId: string;
-}
-export interface SignalingRoomSummary {
-  gameId: string;
-  roomId: string;
-  playerCount: number;
-  maxPlayers: number;
-  name?: string;
 }
 export interface SignalingRoomMetadata {
   discoverable: boolean;
