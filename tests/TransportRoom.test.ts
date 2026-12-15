@@ -170,4 +170,58 @@ describe("TransportRoom", () => {
     await expect(room.connectPeer("second")).rejects.toThrow("maximum peer count");
     room.close();
   });
+
+  it("reconnects a failed peer through the adapter when explicitly enabled", async () => {
+    vi.useFakeTimers();
+    try {
+      const harness = createHarness();
+      const room = new TransportRoom({
+        gameId: "game", roomId: "room", localPlayerId: "host",
+        transport: harness.transport,
+        reconnect: { enabled: true, initialDelayMs: 10, maxDelayMs: 20, maxAttempts: 2 }
+      });
+      const reconnecting = vi.fn();
+      const reconnected = vi.fn();
+      room.on("peerreconnecting", reconnecting);
+      room.on("peerreconnected", reconnected);
+      await room.connectPeer("guest");
+      const first = harness.connections.get("guest")!;
+      first.setState("failed");
+      expect(room.peerCount).toBe(1);
+      expect(reconnecting).toHaveBeenCalledWith({ playerId: "guest", attempt: 1, delayMs: 10 });
+
+      await vi.advanceTimersByTimeAsync(10);
+      expect(harness.connect).toHaveBeenCalledTimes(2);
+      const replacement = harness.connections.get("guest")!;
+      expect(replacement).not.toBe(first);
+      expect(first.closed).toBe(true);
+      expect(reconnected).toHaveBeenCalledWith({ playerId: "guest", attempt: 1 });
+      expect(room.playerIds).toEqual(["guest"]);
+      room.close();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("cancels a scheduled reconnect when a peer is explicitly removed", async () => {
+    vi.useFakeTimers();
+    try {
+      const harness = createHarness();
+      const room = new TransportRoom({
+        gameId: "game", roomId: "room", localPlayerId: "host",
+        transport: harness.transport,
+        reconnect: { enabled: true, initialDelayMs: 10 }
+      });
+      await room.connectPeer("guest");
+      harness.connections.get("guest")!.setState("closed");
+      room.removePeer("guest", false);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(harness.connect).toHaveBeenCalledTimes(1);
+      expect(room.peerCount).toBe(0);
+      room.close();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
 });
