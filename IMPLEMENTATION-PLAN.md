@@ -292,9 +292,9 @@ await game.destroy();
 - [x] Plattformneutrale Verträge für Clock, sichere Zufallsbytes, Key-Value-Storage, Peer-Transport und Crypto-Operationen definieren.
 - [ ] Signaling-Transport, Scheduler, Cancellation und Lifecycle als eigenständige Verträge ergänzen.
 - [ ] Direkte Zugriffe auf `indexedDB`, `RTCPeerConnection`, `WebCrypto`, `window` und `document` aus plattformneutralen Modulen entfernen.
-- [ ] Browseradapter getrennt strukturieren.
-- [ ] Memory-Storage als Referenzadapter behalten.
-- [ ] Browser IndexedDB an den Storage-Vertrag anbinden.
+- [x] Erste Browser-/Workeradapter-Implementierung für Clock, sichere Zufallsbytes, WebCrypto und optionales namespaced IndexedDB-Key-Value-Storage bereitstellen.
+- [x] Memory-Storage als Referenzadapter behalten.
+- [~] Browser-Key-Value-Storage an den Storage-Vertrag anbinden; bestehende Collection-Datenbank bleibt vorerst separat und muss noch migriert werden.
 - [~] Basisvalidierung und Vertragstests für PlatformAdapter ergänzen; vollständige Storage-/Transport-/Crypto-Conformance-Suites bleiben offen.
 - [ ] Einheitliches Verhalten für Timeout, Cancellation, Fehler und Cleanup definieren.
 - [ ] Keine neue Runtime-Abhängigkeit ohne Bundlegrößen- und Wartungsbegründung hinzufügen.
