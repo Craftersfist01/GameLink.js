@@ -46,9 +46,9 @@ interface TransportPeerEntry {
   ready: boolean;
   connectOptions: Omit<PlatformTransportOptions, "peerId">;
   reconnectAttempts: number;
-  reconnectTimer?: ReturnType<typeof setTimeout>;
+  reconnectTimer: ReturnType<typeof setTimeout> | undefined;
   reconnecting: boolean;
-  pendingReconnectAttempt?: number;
+  pendingReconnectAttempt: number | undefined;
 }
 
 function toError(value: unknown): Error {
@@ -139,7 +139,7 @@ export class TransportRoom {
 
     const entry: TransportPeerEntry = {
       connection, disposers: [], ready: false, connectOptions: { ...options },
-      reconnectAttempts: 0, reconnecting: false
+      reconnectAttempts: 0, reconnecting: false, reconnectTimer: undefined, pendingReconnectAttempt: undefined
     };
     this.peers.set(remotePlayerId, entry);
     this.events.emit("peerjoin", { playerId: remotePlayerId });
