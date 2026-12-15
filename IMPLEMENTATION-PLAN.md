@@ -1,183 +1,804 @@
 # GameLink.js – Implementierungsplan
 
-> **Ziel:** Eine web-first, plattformübergreifende GameLink-Bibliothek für Spiele, Webapps und einfache HTML-Seiten. Dieselbe öffentliche API und dasselbe versionierte Protokoll sollen auf möglichst vielen Plattformen funktionieren. Plattformabhängige Funktionen werden über Adapter bereitgestellt.
+> **Ziel:** GameLink.js wird ein universelles, frameworkunabhängiges Multiplayer- und Game-Backend-SDK für Browsergames, Webapps und einfache HTML-Seiten. Es stellt wiederverwendbare Infrastruktur bereit; Rendering, Game-Loop, Physik und konkrete Spielregeln bleiben vollständig beim jeweiligen Spiel.
 >
-> **Grundprinzip:** Standardmäßig lokal und Peer-to-Peer. Ein dauerhaft laufender Server ist keine Voraussetzung. Ein Backend bleibt eine ausdrücklich optionale Erweiterung.
+> **Grundprinzip:** Local-first und P2P-first. Lokale Funktionen benötigen keinen Server. Direkte P2P-Funktionen benötigen keinen dauerhaft laufenden GameLink-Server, aber WebRTC braucht einen Signaling-Austausch; manuelles QR-/Copy-Paste-Signaling ist dafür bereits möglich. Backend-Dienste bleiben optional und werden nur für zentrale Verfügbarkeit, vertrauenswürdige Autorität, dauerhafte gemeinsame Daten oder skalierbares Matchmaking benötigt.
 
-## 1. Zielbild und Unterstützungsstufen
+**Repository:** https://github.com/Craftersfist01/GameLink.js  
+**Begleitdokumente:** `SPECIFICATION.md`, `PROJECT_CONTEXT.md`, `docs/API.md`, `docs/IMPLEMENTATION-STATUS.md`, `docs/PLATFORM-STRATEGY.md`
 
-| Plattform | Ziel | Integrationsweg |
-| --- | --- | --- |
-| Normales HTML + JavaScript | Primär, ohne Framework oder Bundler | Standalone-IIFE-Datei per `<script>` |
-| JavaScript / TypeScript | Primär | ESM-/npm-Paket |
-| React, Vue, Svelte und andere Webframeworks | Primär | Framework-unabhängige Core-API |
-| Browserbasierte Spiele/Engines | Primär, soweit Browser-APIs vorhanden sind | Web-Adapter |
-| Node.js | Ergänzend | Server-/Backend-Module; Browserfunktionen nur bei vorhandener Laufzeitunterstützung |
-| Godot | Geplant | GDScript-/Native-Adapter oder klar definierte Bridge |
-| Unity | Geplant | C#-Adapter |
-| Unreal Engine | Geplant | C++-Adapter bzw. Plugin |
-| Weitere native Apps | Langfristiges Ziel | Adapter für Speicher, Transport, Kryptografie und Lifecycle |
+---
 
-**Wichtig:** „Plattformübergreifend“ bedeutet nicht, dass Browser-Code unverändert in jeder Engine läuft. Die API-Verträge, Datenformate und Protokollregeln sollen übereinstimmen. Die jeweilige Plattform erhält eine passende Implementierung.
+## 0. Statusregeln und aktuelle Einordnung
 
-## 2. Architekturregeln
+Status-Legende:
 
-1. **Core vor Plattform:** Datenmodelle, IDs, Serialisierung, Validierung, CRDT-Regeln und Protokollverträge dürfen nicht von DOM, IndexedDB oder Node.js abhängen.
-2. **Adapter statt Laufzeit-Tricks:** Browser-, Node- und Native-Funktionen werden über explizite Schnittstellen angebunden.
-3. **Capability-Erkennung:** Adapter melden unterstützte Funktionen. Nicht unterstützte Funktionen liefern verständliche Fehler statt stiller Ersatzimplementierungen.
-4. **Local-first:** Lokale Speicherung und direkte Peer-Verbindungen funktionieren ohne GameLink-Backend.
-5. **Backend optional:** Signaling-Server, Autorität, Presence, TURN-Vermittlung und zentrale Dienste sind optionale Komponenten.
-6. **Sicherheit bleibt explizit:** Ein Peer ist nicht automatisch vertrauenswürdig. Signaturen, Authentifizierung und Autorität müssen bewusst konfiguriert werden.
-7. **Kompatibilität testen:** Gemeinsame Testvektoren prüfen Protokoll, Serialisierung, CRDT-Merges und Fehlerfälle auf allen Adaptern.
+- [x] Im Repository implementiert und dokumentiert. Das bedeutet nicht automatisch, dass es in jeder Zielumgebung produktiv validiert wurde.
+- [~] Teilweise vorhanden, nur als Primitive/Beispiel umgesetzt oder benötigt noch Integration.
+- [ ] Noch nicht umgesetzt.
+- [!] Externe Infrastruktur, reale Geräte oder Betreiberkonfiguration erforderlich.
 
-## 3. Umsetzungsphasen
+Ein Status darf nur nach Codeprüfung und passenden Tests geändert werden. Dokumentation allein ist keine Implementierung. Ein grüner CI-Lauf ist kein Beweis für Produktionsreife.
 
-Status-Legende: `[x]` umgesetzt bzw. dokumentiert, `[ ]` offen. Ein Haken bedeutet nicht automatisch, dass der neueste Stand bereits durch CI bestätigt wurde.
+### Aktueller Stand (Repository-Inventar)
 
-### Phase 0 – Bestehenden Stand absichern
+| Bereich | Status | Tatsächliche Einordnung |
+|---|---|---|
+| TypeScript-Core, Lifecycle, Events | [x] | Frameworkunabhängige SDK-Grundlage |
+| Memory- und IndexedDB-Datenbank | [x] | Collections, Indizes, Migrationen und lokale Transaktionen |
+| WebRTC PeerConnection | [x] | Ein Peer pro Verbindung, Offer/Answer, getrennte Reliable-/Unreliable-Kanäle |
+| Nachrichtenprotokoll | [x] | Versionierung, Scope-Prüfung, Größenlimits, Backpressure, ACK und begrenzte Retries |
+| ReliableOutbox und ReconnectManager | [x] | Persistente At-least-once-Outbox; Reconnect benötigt einen App-Signaling-Callback |
+| Host-seitiger Room | [~] | Verwaltet bereits ausgehandelte Peers; erstellt noch keine Einladungen oder entdeckt Spieler |
+| QR-Pairing-Demo | [x] | Manueller Offer-/Answer-Austausch; keine Identitätsauthentifizierung |
+| StateSync | [x] | Ein-Peer-Key/Value-Synchronisierung mit Operationen/Snapshots |
+| Multi-Peer-CRDT | [x] | G-Counter, OR-Set, Mesh-Gossip, optionale Signaturen und Persistenz |
+| Replica-Stabilität | [x] | Leases, Session-Fencing, Ack-Vektoren und stabile Watermarks; App muss Snapshot-/Ack-Lifecycle korrekt integrieren |
+| Chat | [~] | Room-basierter Plain-Text-Chat mit begrenztem Sitzungsspeicher |
+| Teams, Turns, Timer, Scoreboard | [~] | Lokale Hilfsdienste; keine automatische autoritative Netzwerkreplikation |
+| SignalingHub und Referenzbackend | [x] | Authentifizierung, Limits, Redis-/PostgreSQL-Integration und HTTP/SSE-Funktionen |
+| AuthoritativeRoom / AuthoritativeClient | [x] | Serialisierte Operationen, Autorisierungshook, Versionierung, Idempotenz und Persistenzadapter |
+| Deployment-Beispiele | [x] | Docker/Compose, Caddy-/TURN-Profil, Monitoring- und Backup-Skripte |
+| Produktive TLS-/TURN-Infrastruktur | [!] | Muss mit echten Domains, Zertifikaten, Secrets, Firewalls und Netzwerken betrieben und geprüft werden |
+| Vollständige Room Discovery / Lobby / Presence | [ ] | Noch nicht als vollständiger SDK-Workflow vorhanden |
+| Universelle Modulregistrierung / Capability API | [~] | Zielarchitektur, noch nicht als vollständiger Modul-Lifecycle standardisiert |
+| Native Engine-Adapter | [ ] | Godot, Unity und Unreal benötigen eigene Implementierungen |
+| Replay, Spectator, Turniere | [ ] | Geplante optionale Module |
+| Stabile 1.0 / npm Release | [ ] | API-, Browser-, Sicherheits- und Release-Gates offen |
+
+---
+
+## 1. Produktziele und Plattformen
+
+| Plattform | Priorität | Integrationsweg | Status |
+|---|---|---|---|
+| Einfaches HTML + JavaScript | Primär | Standalone-IIFE per `<script>` | [x] Build/Consumer-Pfad vorhanden; Paketprüfung und Release offen |
+| JavaScript / TypeScript | Primär | ESM-/npm-Paket | [x] |
+| React, Vue, Svelte usw. | Primär | Frameworkunabhängige API | [x] API kann direkt verwendet werden; Framework-Wrapper optional |
+| Browsergames / Web-Engines | Primär | Web-Adapter | [~] Browserintegration weiter testen |
+| Node.js | Ergänzend | Server-/Backend-Module | [x] Referenzhost vorhanden |
+| Godot | Später | GDScript-Bridge oder natives Plugin | [ ] |
+| Unity | Später | C#-Adapter | [ ] |
+| Unreal Engine | Später | C++-Plugin/Bridge | [ ] |
+| Weitere native Apps | Langfristig | Adapter für Storage, Transport, Crypto und Lifecycle | [ ] |
+
+**Plattformübergreifend** bedeutet gemeinsame API-Verträge, Datenformate, Protokollregeln und Conformance-Tests – nicht, dass Browsercode unverändert in jeder Engine läuft.
+
+### Nicht verhandelbare Produktregeln
+
+1. Das Spiel besitzt Rendering, UI, Physik, Game-Loop und Spiellogik.
+2. GameLink besitzt wiederverwendbare Infrastruktur und optionale generische Spielwerkzeuge.
+3. Nicht benötigte Module werden nicht initialisiert oder in den Browser-Build geladen, soweit das Packaging dies ermöglicht.
+4. Lokale Funktionen funktionieren ohne Netzwerk.
+5. P2P-Funktionen benötigen keinen obligatorischen GameLink-Backenddienst.
+6. Backend-Funktionen sind explizit opt-in und dürfen lokale/P2P-Nutzung nicht blockieren.
+7. Nicht unterstützte Fähigkeiten melden einen klaren Fehler oder Capability-Status; keine stillen Fake-Fallbacks.
+8. Jede Ressource hat einen idempotenten Cleanup-Pfad.
+9. Bestehende öffentliche APIs werden nicht ohne Deprecation und Migrationspfad entfernt.
+10. Sicherheit und Vertrauensniveau jeder Datenquelle sind sichtbar und dokumentiert.
+
+---
+
+## 2. Zielarchitektur und Modulgrenzen
+
+### 2.1 Schichten
+
+```text
+Game / Browsergame
+        |
+        v
+GameLink Public API (eine konsistente Entwickleroberfläche)
+        |
+        +-- Core: Lifecycle, Events, IDs, Validation, Protocol, Errors
+        |
+        +-- Module Registry / Capabilities / Dependency Resolver
+        |
+        +-- Optional SDK Modules
+        |     Multiplayer, Rooms, Player, Lobby, Sync, Chat,
+        |     GameTools, Storage, Statistics, Tournament,
+        |     Replay, Spectator, Debug, Security
+        |
+        +-- Platform Adapters
+        |     Browser: WebRTC, IndexedDB, WebCrypto, Clock
+        |     Node: Server transport, PostgreSQL, Redis
+        |     Native: platform-specific storage/transport/crypto
+        |
+        +-- Optional GameLink Backend
+              Signaling, Presence, TURN credentials,
+              Authoritative state, global services
+```
+
+### 2.2 Zielmodule
+
+| Modul | Verantwortung | Abhängigkeiten | Priorität |
+|---|---|---|---|
+| Core | Lifecycle, Events, IDs, Fehler, Validierung, Capabilities | Keine Plattform-API | P0 |
+| Multiplayer / Network | Peer-Verbindungen, Transport, Nachrichten, Reconnect | Core + Transportadapter | P0 |
+| Rooms | Raum-Lifecycle, Codes, Beitritt, Verlassen, Mitglieder | Core + Network/Signaling | P0 |
+| Player | Spieler-ID, Profil, Status, Rollen, Metadaten | Core + Rooms | P0 |
+| Lobby | Ready, Teams, Regeln/Map-Auswahl, Countdown, Start/Pause | Rooms + Player | P1 |
+| Sync | Snapshot, Operationen, Delta, Variablen, Prioritäten | Network + Authority policy | P0 |
+| Chat | Global, privat, Team, System, Filter und Moderation | Rooms + Player | P1 |
+| GameTools | Timer, Score, Runden, Teams, Inventar, Ressourcen, Votes, Turns, Quests | Core; optional Sync | P1/P2 |
+| Storage | IndexedDB, Memory, Savegames, Import/Export, Migration | Storageadapter | P0 |
+| Statistics | lokale und serverseitige Statistiken | Storage; optional Backend | P2 |
+| Tournament | Turnierbaum, Gruppen, K.-o., Paarungen | Rooms + Statistics + Backend optional | P3 |
+| Replay | Eventaufzeichnung, Snapshots, Wiedergabe | Sync + Storage | P3 |
+| Spectator | Zuschauerbeitritt und Snapshot-/Eventstream | Rooms + Sync | P3 |
+| Debug | Logs, Netzwerkmonitor, Diagnose, Fault Injection | Core + Network | P1 |
+| Security | Authentifizierungshooks, Signaturen, Trust Policies, Limits | Core + optional Backend | P0 |
+| Backend Client | Signaling, Authoritative API, Presence, globale Services | Core + Network | P1/P2 |
+
+Die Tabelle ist das Zielbild. Ein Modul gilt erst als fertig, wenn API, Tests, Dokumentation, Cleanup und Beispiel vorhanden sind.
+
+### 2.3 Modul-Lifecycle
+
+Zielverhalten:
+
+- Module werden explizit über Konfiguration oder `game.use(...)` aktiviert.
+- Abhängigkeiten werden automatisch aufgelöst oder mit einem klaren Konfigurationsfehler abgelehnt.
+- Jedes Modul erhält nur die benötigten Core-Services und Adapter.
+- `init()` und `destroy()` sind deterministisch; mehrfache Initialisierung darf keine doppelten Listener erzeugen.
+- Nicht aktivierte Module sind nicht als scheinbar funktionsfähige APIs verfügbar.
+- Capability-Abfragen zeigen Laufzeitunterstützung, z. B. WebRTC, IndexedDB, WebCrypto, TURN-Konfiguration und serverseitige Autorität.
+- Optionale Module dürfen den Basiskern nicht unnötig vergrößern.
+
+**Status:** [~] Einzelne Klassen und Exports sind modular; ein einheitlicher Modul-Registry-/Dependency-/Capability-Lifecycle ist noch zu spezifizieren und zu implementieren.
+
+---
+
+## 3. API-Vertrag und Integration
+
+### 3.1 Gewünschte Einbindung
+
+Ziel für einfaches HTML:
+
+```html
+<script src="https://cdn.jsdelivr.net/gh/Craftersfist01/GameLink.js@VERSION/dist/gamelink.min.js"></script>
+<script>
+  const game = new GameLink({
+    gameId: "my-game",
+    player: { name: "Player 1" },
+    modules: ["multiplayer", "rooms", "player", "lobby", "chat", "sync", "storage"],
+    network: { mode: "p2p" },
+    debug: false
+  });
+
+  await game.init();
+</script>
+```
+
+TypeScript/ESM:
+
+```ts
+import { GameLink } from "@gamelink-js/core";
+
+const game = new GameLink({
+  gameId: "my-game",
+  player: { name: "Player 1" },
+  modules: ["rooms", "player", "lobby", "chat", "sync", "storage"]
+});
+
+await game.init();
+```
+
+Das ist ein Zielvertrag, kein Versprechen, dass alle genannten Optionen heute bereits implementiert sind. Vor einer API-Freigabe muss der Vertrag mit den existierenden Konstruktoren und Typen abgeglichen werden.
+
+### 3.2 Ziel-API-Beispiele
+
+```ts
+// Rooms
+const room = await game.rooms.create({ visibility: "private", maxPlayers: 8 });
+await game.rooms.join(room.code);
+await game.rooms.leave();
+
+// Players
+game.players.on("joined", player => console.log(player.name));
+game.players.setLocalData({ score: 100, team: "red" });
+
+// Lobby
+game.lobby.setReady(true);
+game.lobby.on("all-ready", () => startGame());
+
+// Chat
+game.chat.send("Hallo zusammen");
+game.chat.sendPrivate("player-2", "Bereit?");
+
+// Sync: zuverlässige Zustandsänderung
+await game.sync.set("round.phase", "playing", { delivery: "reliable" });
+
+// Sync: häufige, ersetzbare Positionsdaten
+game.sync.publish("player.position", { x: 120, y: 80 }, {
+  delivery: "unreliable",
+  priority: "realtime"
+});
+
+// Storage
+await game.storage.set("settings", { sound: true, volume: 0.8 });
+const settings = await game.storage.get("settings");
+
+// Lifecycle
+await game.destroy();
+```
+
+### 3.3 API-Regeln
+
+- Öffentliche Methoden und Events haben exportierte TypeScript-Typen und JSDoc.
+- Async-Methoden liefern Promises und dokumentierte Fehler.
+- Event-Abonnements liefern Unsubscribe-Funktionen.
+- `destroy()` ist idempotent.
+- Netzwerkpayloads sind am Eingang `unknown`, werden validiert und erst danach typisiert.
+- Keine impliziten globalen Singletons oder Änderungen an `window`, `document`, CSS oder Game-DOM.
+- Neue Ziel-APIs zunächst additiv einführen; alte APIs über Adapter/Fassaden weiterführen.
+- Breaking Changes nur mit Major-Version, Migrationshinweisen und Tests.
+
+---
+
+## 4. Phase 0 – Bestehenden Stand absichern und Dokumente synchronisieren
+
+**Ziel:** Einen belastbaren Ist-Stand schaffen, bevor neue öffentliche Funktionen darauf aufbauen.
 
 - [x] Local-first-/P2P-Grundprinzip dokumentieren.
-- [x] Optionale Backend-Komponenten und ihre Grenzen dokumentieren.
-- [x] Persistente CRDT-Synchronisierung mit dauerhaftem Abschluss (`flush`) ergänzen.
-- [x] Tests für das Verhalten der persistenten Synchronisierung ergänzen.
-- [x] Den aktuellen PR-Stand vollständig durch CI laufen lassen (CI #268 erfolgreich: Typecheck, Unit-Tests, Paket-/HTML-Consumer inklusive SDK-Exports, Backend-Integration, Demo, beide Docker-Images und Deployment-Validierung).
-- [ ] Browser-Tests auf mindestens Chromium und Firefox ergänzen.
-- [ ] Tests für IndexedDB-Upgrades, Browser-Neustart und abgebrochene Schreibvorgänge ergänzen.
-- [ ] Sicherheitsgrenzen und öffentliche API auf widersprüchliche Dokumentation prüfen.
+- [x] Backend-Komponenten und Vertrauensgrenzen dokumentieren.
+- [x] Persistente Mesh-CRDT-Synchronisierung und `flush()` implementieren.
+- [x] Tests für persistente Synchronisierung ergänzen.
+- [x] ESM-/CommonJS-/IIFE-Build und HTML-Consumer-Pfad vorhanden.
+- [x] Referenzbackend, Deployment- und Monitoring-Grundlagen vorhanden.
+- [x] CI deckt Typecheck, Tests, Consumer, Backend, Demo und Deployment-Artefakte ab.
+- [ ] Browser-Integrationstests mindestens für Chromium und Firefox/WebKit ergänzen.
+- [ ] IndexedDB-Upgrade-, Abbruch-, Neustart- und Quota-Fehler gezielt testen.
+- [ ] Sicherheitsgrenzen, API- und Statusdokumentation auf Widersprüche prüfen.
+- [ ] README, SPECIFICATION, PROJECT_CONTEXT, API- und Statusdokumente nach jeder relevanten Implementierung synchron halten.
+- [ ] Paketinhalt, Typdefinitionen, Exports und Bundlegrößen mit `npm pack` prüfen.
+- [ ] CI-Ergebnisse anhand eines konkreten aktuellen Commits dokumentieren; alte CI-Nummern nicht als aktuellen Nachweis übernehmen.
 
-**Abnahmekriterien:** Bestehende Funktionen sind reproduzierbar getestet; Persistenz meldet Erfolg erst nach bestätigtem Schreiben; Browser- und Backend-Code lassen sich getrennt prüfen.
+**Abnahmekriterien:**
+- Der Ist-Stand ist anhand des Codes nachvollziehbar.
+- Browser- und Backend-Tests laufen getrennt.
+- Persistenz meldet Erfolg erst nach bestätigtem Schreiben.
+- Alle öffentlichen Behauptungen stimmen mit Implementierung und Tests überein.
 
-### Phase 1 – Web-Paket und einfaches HTML stabilisieren
+---
 
-- [x] ESM-, CommonJS- und IIFE-Build in der Build-Konfiguration vorsehen.
-- [x] Globales Browser-Bundle unter `window.GameLink` vorsehen.
-- [x] Paket-Metadaten für Browser-Bundles und den Global-Build ergänzen.
-- [x] `prepare`-Skript für Installation aus Git-Quellen ergänzen.
-- [x] Backend-Laufzeitpakete aus den normalen Produktionsabhängigkeiten des Browser-Pakets herausnehmen.
-- [x] Player-authentifizierten Replica-Lease-Client mit Heartbeat und explizitem Unregister ergänzen.
-- [x] Backend-only Helper für vertrauenswürdige Synchronisierungs- und Watermark-Endpunkte ergänzen.
-- [x] Verifier-State um aktive Manifest-Public-Keys ergänzen und Restore nach Neustart testen.
-- [x] Authentifizierten HTTP-/SSE-Client für Abruf, Veröffentlichung und Widerruf von Key-Manifests ergänzen.
-- [x] Installations- und HTML-Beispiel dokumentieren.
-- [x] Den HTML-Beispielpfad nach einem echten lokalen Paketinstallations- und Build-Test verifizieren.
-- [x] Automatisierten Consumer-Test ergänzen: ESM-/CommonJS-Importe, IIFE-Global und npm-Pack-Inhalt prüfen.
-- [ ] Paket mit `npm pack` prüfen: enthaltene Dateien, Typdefinitionen, Exports und Dateigrößen.
-- [ ] npm-Veröffentlichung vorbereiten, sobald API und Paketname freigegeben sind.
-- [ ] Versionierung, Changelog und Release-Tags festlegen.
+## 5. Phase 1 – Core, Module Registry und Capability-Modell
 
-**Abnahmekriterien:** Ein einfaches HTML-Projekt kann GameLink ohne Framework und ohne eigenen Build-Schritt verwenden. Ein TypeScript-Projekt kann das Paket regulär importieren. Ein sauberer Consumer-Test läuft in CI.
+**Ziel:** Einen kleinen, stabilen Kern schaffen, an den optionale Module und Plattformadapter angebunden werden.
 
-### Phase 2 – Plattformunabhängige Verträge extrahieren
+- [x] TypeScript-Core und EventEmitter vorhanden.
+- [x] GameLink Lifecycle mit Schutz gegen parallele Initialisierung vorhanden.
+- [ ] Core-Verantwortlichkeiten final abgrenzen: IDs, Events, Fehler, Validierung, Protokoll und Ressourcenverwaltung.
+- [ ] Einheitliche Fehlerklassen und stabile Fehlercodes definieren.
+- [ ] Module-Interface festlegen: metadata, dependencies, init, destroy, capabilities.
+- [ ] Module Registry mit expliziter Aktivierung implementieren.
+- [ ] Dependency-Auflösung und verständliche Fehler bei fehlenden Modulen ergänzen.
+- [ ] Capability Registry definieren (available, unavailable, reason, configuration).
+- [ ] Feature Detection für WebRTC, IndexedDB, WebCrypto, BroadcastChannel und optionale Browserfunktionen kapseln.
+- [ ] Lifecycle-Tests für paralleles init, fehlgeschlagenes init, wiederholtes destroy und teilweise initialisierte Module ergänzen.
+- [ ] Tests auf Import ohne DOM und ohne IndexedDB ergänzen.
 
-- [ ] Tatsächliche Browser-/Node-Abhängigkeiten im Quellcode inventarisieren.
-- [ ] Interfaces für `StorageAdapter`, `PeerTransport`, `CryptoProvider`, `Clock` und Lifecycle definieren.
+**Abnahmekriterien:**
+- Core kann ohne Browserglobals importiert und getestet werden.
+- Ein Modul wird nur einmal initialisiert und vollständig beendet.
+- Fehlende Fähigkeiten werden eindeutig gemeldet.
+- Nicht aktivierte Module werden nicht stillschweigend simuliert.
+
+---
+
+## 6. Phase 2 – Plattformunabhängige Verträge und Adapter
+
+**Ziel:** Gemeinsame Regeln von Browser-/Node-spezifischer Implementierung trennen.
+
+- [ ] Tatsächliche Runtime-Abhängigkeiten im Quellcode inventarisieren.
+- [ ] Interfaces für `StorageAdapter`, `PeerTransport`, `SignalingTransport`, `CryptoProvider`, `Clock`, `Scheduler` und Lifecycle definieren.
 - [ ] Direkte Zugriffe auf `indexedDB`, `RTCPeerConnection`, `WebCrypto`, `window` und `document` aus plattformneutralen Modulen entfernen.
-- [ ] Browserimplementierungen als eigene Adapter strukturieren.
-- [ ] Memory-Storage als einfache, überall nutzbare Referenzimplementierung behalten.
-- [ ] Capability-Modell definieren, z. B. persistenter Speicher, Peer-Transport, Signaturen und Hintergrundbetrieb.
-- [ ] Einheitliche Fehlercodes und Ressourcenfreigabe definieren.
-- [ ] API-Kompatibilität sicherstellen und bestehende Nutzer nicht ohne Migrationspfad brechen.
+- [ ] Browseradapter getrennt strukturieren.
+- [ ] Memory-Storage als Referenzadapter behalten.
+- [ ] Browser IndexedDB an den Storage-Vertrag anbinden.
+- [ ] Capability- und Adapter-Conformance-Tests entwickeln.
+- [ ] Einheitliches Verhalten für Timeout, Cancellation, Fehler und Cleanup definieren.
+- [ ] Keine neue Runtime-Abhängigkeit ohne Bundlegrößen- und Wartungsbegründung hinzufügen.
+- [ ] Bestehende öffentliche APIs über Kompatibilitätsfassaden erhalten.
 
-**Abnahmekriterien:** Der plattformneutrale Core kann in einer Laufzeit ohne DOM und ohne IndexedDB importiert und getestet werden. Fehlende Plattformfähigkeiten werden klar gemeldet.
+**Abnahmekriterien:**
+- Core importiert ohne DOM und IndexedDB.
+- Adapter können ausgetauscht werden, ohne Protokoll- oder Spiellogik zu ändern.
+- Jeder Adapter besteht dieselben relevanten Conformance-Tests.
 
-### Phase 3 – Transport- und Speicheradapter für Web und Node
+---
 
-- [ ] Browser-IndexedDB-Adapter an das neue Storage-Interface anbinden.
-- [ ] Memory-Adapter als Referenz für Adapter-Conformance-Tests verwenden.
-- [ ] WebRTC-Transport aus dem plattformneutralen Code herauslösen.
-- [ ] Signaling als austauschbare Strategie gestalten: QR/manueller Austausch, eigener WebSocket-Server oder anderer Signaling-Dienst.
-- [ ] Optionalen Node-Transport nur dort anbieten, wo er technisch sinnvoll und getestet ist.
-- [ ] Reconnect, Reliable-Outbox und Backpressure gegen das Transport-Interface testen.
-- [ ] Tests für Verbindungsabbruch, verspätete Nachrichten, Duplikate und Wiederverbindung ergänzen.
+## 7. Phase 3 – Multiplayer, Transport und Rooms
 
-**Abnahmekriterien:** Der Core ist nicht an WebRTC gebunden. Die WebRTC-Implementierung erfüllt die gleichen Transportverträge wie künftige Adapter.
+### 7.1 Transport / Multiplayer
 
-### Phase 4 – Gemeinsame Protokoll- und Kompatibilitätstests
+Bereits vorhanden:
+- [x] One-to-one WebRTC PeerConnection mit Offer/Answer.
+- [x] Getrennte Reliable-/Ordered- und Unreliable-/Unordered-DataChannels.
+- [x] Versionierte Envelope, Game-/Room-Scope-Prüfung und Größenlimits.
+- [x] Backpressure-Schutz über `bufferedAmount`.
+- [x] ACK, begrenzte Retries, Duplicate-Filter und Delivery-Failure-Events.
+- [x] Persistente ReliableOutbox mit At-least-once-Replay.
+- [x] ReconnectManager mit begrenztem Backoff und App-Signaling-Callback.
+- [x] SignalingHub im Referenzbackend; Redis-Clusteradapter vorhanden.
 
-- [ ] Versionierte JSON-Testvektoren für Nachrichten, Signale und Snapshots anlegen.
-- [ ] Testvektoren für G-Counter und OR-Set erstellen.
-- [ ] Reihenfolgeunabhängigkeit, Duplikate und wiederholte Merges testen.
-- [ ] Grenzwerte für Nachrichtengrößen, ungültige Daten und unbekannte Versionen festlegen.
-- [ ] Signaturformate und Schlüsselcodierung plattformübergreifend spezifizieren.
-- [ ] Adapter-Conformance-Suite veröffentlichen.
-- [ ] Kompatibilität zwischen mindestens zwei unterschiedlichen Implementierungen automatisiert testen.
+Noch offen:
+- [ ] Einheitliches `PeerTransport`-Interface und WebRTC-Adapter.
+- [ ] Signaling als austauschbare Strategie: manuelles QR, Copy/Paste, WebSocket oder externer Dienst.
+- [ ] Trickle-ICE-/Signaling-Strategie für große SDP-/ICE-Daten festlegen.
+- [ ] Mehrere gleichzeitige Peers über eine stabile Network-Fassade verwalten.
+- [ ] Peer-Verbindungsqualität, RTT/Ping, Jitter, Paket-/Nachrichtenraten und Datenvolumen messen.
+- [ ] Verbindungszustände und Ursache von Fehlern einheitlich modellieren.
+- [ ] Reconnect mit Snapshot-/Cursor-Recovery integrieren.
+- [ ] Host-Wechsel mit explizitem Authority-Handoff entwerfen; niemals nur lokale Host-Markierung ändern.
+- [ ] Network-Fault-Injection für Delay, Jitter, Paketverlust, Duplikate und Disconnect implementieren.
+- [ ] Limits für Peerzahl, Nachrichtenrate, Queue-Größe und Speicherverbrauch unter Last testen.
 
-**Abnahmekriterien:** Unterschiedliche Plattformadapter erzeugen und lesen dieselben Protokolldaten und kommen bei denselben CRDT-Eingaben zum gleichen Ergebnis.
+### 7.2 Rooms und Einladungen
 
-### Phase 5 – Native Plattformadapter
+Aktuell: [~] `Room` verwaltet bereits ausgehandelte PeerConnections lokal auf dem Host. Discovery, Join-Flow und Einladungssystem sind nicht vollständig implementiert.
 
-Die nativen Adapter beginnen erst, wenn die Verträge aus Phase 2 bis 4 stabil sind.
+- [ ] Room Lifecycle definieren: create, discover, join, leave, close, lock, unlock.
+- [ ] Öffentliche und private Räume unterscheiden.
+- [ ] Zufällige, nicht erratbare Room-IDs und kurze Join-Codes mit Ablaufzeit definieren.
+- [ ] Einladungslinks mit Game-/Room-Scope und Ablaufzeit unterstützen.
+- [ ] QR-Code als UI-/Transportadapter für Einladungs- und Signalingdaten integrieren.
+- [ ] QR-Payload-Größen berücksichtigen; bei großen SDP-Daten auf Signalingdienst oder Copy/Paste ausweichen.
+- [ ] Room-Kapazität, Mindest-/Maximalspielerzahl und Beitrittsregeln umsetzen.
+- [ ] Mehrere parallele Räume pro GameLink-Instanz unterstützen und isolieren.
+- [ ] Host-Lifecycle, Host-Verlust und optionalen Host-Wechsel definieren.
+- [ ] Private Räume gegen unautorisierte Beitritte absichern.
+- [ ] Room-Events und Statusübergänge dokumentieren und testen.
 
-#### Godot
-- [ ] Entscheiden, ob zuerst eine GDScript-Bridge oder ein natives Plugin sinnvoll ist.
-- [ ] Speicher- und Transportadapter implementieren.
-- [ ] Beispielprojekt mit zwei lokalen Test-Peers bereitstellen.
-- [ ] Protokoll- und CRDT-Testvektoren ausführen.
+### 7.3 Spieler und Presence
 
-#### Unity
-- [ ] C#-API für dieselben Core-Verträge entwerfen.
-- [ ] Speicheradapter und Transportadapter implementieren.
-- [ ] Unity-Beispielprojekt mit zwei verbundenen Clients erstellen.
-- [ ] Lifecycle, App-Pause und Netzwerkwechsel testen.
+- [ ] Stabile Player-ID und kurzlebige Session-ID unterscheiden.
+- [ ] Player-Profil mit Name, Avatar, Farbe, Team und optionalen Metadaten definieren.
+- [ ] Rollen und Berechtigungen (Host, Spieler, Moderator, Zuschauer) modellieren.
+- [ ] Beitrittszeit, Ready-, Online-, Offline- und Busy-Status bereitstellen.
+- [ ] Spieler hinzufügen/entfernen und Abwesenheit erkennen.
+- [ ] Eigene Spieler- und temporäre Sitzungsdaten verwalten.
+- [ ] Presence lokal/hostseitig für P2P und optional serverseitig für zentrale Räume unterstützen.
+- [ ] Heartbeats, Timeout und Reconnect-Übergänge definieren.
+- [ ] Identitätsbindung von Transport-Sender-ID trennen und authentifizierbar machen.
 
-#### Unreal Engine
+**Abnahmekriterien Phase 3:**
+- Zwei oder mehr Browser können einen Raum mit dokumentiertem Join-Flow betreten.
+- Room-/Player-Events sind konsistent und werden bei Disconnect/Cleanup korrekt ausgelöst.
+- P2P-Modus läuft ohne GameLink-Backend, sofern Geräte über den gewählten Signalingweg ICE verbinden können.
+- Keine Zusage universeller P2P-Erreichbarkeit; TURN-/NAT-Grenzen werden angezeigt.
+
+---
+
+## 8. Phase 4 – Synchronisierung, Konsistenz und Authority
+
+**Ziel:** Häufige Echtzeitdaten effizient übertragen und dauerhafte Spielzustände korrekt wiederherstellen.
+
+Bereits vorhanden:
+- [x] Ein-Peer StateSync mit Operations, Snapshots, Tombstones und Konfliktregel.
+- [x] G-Counter und OR-Set CRDTs.
+- [x] Multi-Peer Mesh-Gossip mit Deltas und Full-Snapshot-Reparatur.
+- [x] PersistentMeshCrdtSync mit IndexedDB-Snapshotpersistenz und `flush()`.
+- [x] ReplicaStabilityTracker, Leases, Session-Fencing und stabile Watermarks.
+- [x] Optionale Ed25519-Framesignaturen und signierte Key-Manifests mit Rotation/Widerruf.
+- [x] Backend-Hilfen für Replica-Registrierung, Synchronisierungsbestätigung und Acknowledgements.
+
+Noch offen:
+- [ ] Einheitliche Sync-Fassade mit `set`, `publish`, `share`, `subscribe`, `snapshot` und `restore` definieren.
+- [ ] Zustandsarten unterscheiden: dauerhafte Operation, ersetzbarer Echtzeitwert, Snapshot und Event.
+- [ ] Reliable-, Unreliable- und Prioritätsklassen festlegen.
+- [ ] Delta-Encoding für generische Sync-Records evaluieren; CRDT-Deltas nicht mit beliebigen Objekt-Diffs verwechseln.
+- [ ] Frequenzbegrenzung, Coalescing und Drop-Policy für Positions-/Bewegungsdaten implementieren.
+- [ ] Sequenznummern, Operation-IDs, Cursor und Snapshot-Versionen vereinheitlichen.
+- [ ] Reconnect-Recovery: Delta ab Cursor oder Full Snapshot, wenn Historie abgelaufen ist.
+- [ ] Konfliktregeln je Datendomäne definieren; LWW nicht pauschal für Score, Inventar, Währung oder Turnorder verwenden.
+- [ ] Authority-Modell pro Room/State definieren: local, peer-asserted, host-authoritative, server-authoritative.
+- [ ] Host-Wechsel mit Authority-Token/Version und Replay-Schutz absichern.
+- [ ] Serverautoritative Operationen mit Client-Snapshot-/Eventstream integrieren.
+- [ ] Synchronisierung von Teams, Turns, Timer, Score, Ressourcen und Inventar als optionale Domänenadapter entwickeln.
+- [ ] CRDT-Stabilitätsintegration in echten Spielabläufen testen; Watermarks nur nach dauerhaftem Merge bestätigen.
+- [ ] Load-/Soak-Tests für hohe Updatefrequenz und viele Peers ergänzen.
+
+**Wichtige Regel:** Nicht jede Positionsänderung muss bestätigt oder gespeichert werden. Bewegungsdaten dürfen als ersetzbare, verlusttolerante Samples laufen. Käufe, Punktevergabe, Zugwechsel und Match-Ende brauchen dagegen zuverlässige Operationen und passende Autorität.
+
+**Abnahmekriterien:**
+- Reconnect stellt einen definierten Snapshot-/Delta-Stand wieder her.
+- Unreliable-Daten wachsen bei langsamen Peers nicht unbegrenzt in Queues.
+- Autoritative Operationen sind versioniert, idempotent und serverseitig validiert.
+- CRDT-Kompaktion löscht keine Tombstones, solange eine aktive Replica den stabilen Stand nicht bestätigt hat.
+
+---
+
+## 9. Phase 5 – Lobby und Spielorganisation
+
+Aktuell: [ ] Eine vollständige Lobby ist noch nicht vorhanden; Teams/Turns sind derzeit lokale Hilfsdienste.
+
+- [ ] Lobby als optionales Modul mit eigenem Lifecycle erstellen.
+- [ ] Spielerübersicht und Presence anzeigen (UI bleibt beim Spiel).
+- [ ] Ready/Not-Ready und `all-ready`-Event unterstützen.
+- [ ] Spielmodus, Map und Levelauswahl als generische Metadaten/Events anbieten.
+- [ ] Teams erstellen, Spieler zuweisen und Teamwechsel unterstützen.
+- [ ] Teamgrößen, Mindest-/Maximalspielerzahl und Balancing-Hooks bereitstellen.
+- [ ] Countdown mit synchronisiertem Zielzeitpunkt statt ungenauer lokaler Intervalle modellieren.
+- [ ] Start nur durch autorisierte Rolle erlauben.
+- [ ] Pause, Fortsetzen, Abbruch und neue Runde als versionierte Room-Aktionen abbilden.
+- [ ] Zuschauerrolle und Beitritt während laufender Runde definieren.
+- [ ] Spieler kicken, Room sperren/entsperren und Moderationsereignisse bereitstellen.
+- [ ] Host-Verlust während Lobby und Match mit definierter Recovery behandeln.
+
+**Abnahmekriterien:** Ein Beispielspiel kann ohne eigene Netzwerk-Infrastruktur eine Lobby mit Ready-Status, Teams, Countdown und Matchstart betreiben; Spielregeln und UI bleiben im Spiel.
+
+---
+
+## 10. Phase 6 – Chat und Kommunikation
+
+Aktuell: [~] `ChatService` bietet Room-basierten Plain-Text-Chat mit begrenztem Verlauf; private Nachrichten, Teamkanäle und Moderationsfunktionen fehlen.
+
+- [ ] Einheitliche Message-API und Message-Schema definieren.
+- [ ] Raum-/Globalchat bereitstellen.
+- [ ] Private Nachrichten an einzelne Spieler unterstützen.
+- [ ] Teamchat und Gruppenchat ergänzen.
+- [ ] Systemnachrichten und strukturierte Events anbieten.
+- [ ] Emotes, Schnellnachrichten und Mentions als Datenmodell unterstützen.
+- [ ] Sitzungschat optional lokal persistieren; Retention konfigurierbar machen.
+- [ ] Nachrichtenlänge, Rate Limits und erlaubte Inhaltstypen begrenzen.
+- [ ] Filter-/Moderationshooks bereitstellen; keine ungefragte Inhaltsveränderung.
+- [ ] Stummschalten, Blockieren und Chat aktivieren/deaktivieren unterstützen.
+- [ ] Chat-Transport als Plain Text behandeln; niemals ungeprüft HTML injizieren.
+- [ ] Senderidentität aus vertrauenswürdiger Room-/Backend-Zuordnung ableiten, nicht aus Payload übernehmen.
+
+**Abnahmekriterien:** Room-, Privat- und Teamchat funktionieren mit expliziten Berechtigungen, Limits und Tests für Spoofing, Spam und ungültige Payloads.
+
+---
+
+## 11. Phase 7 – Optionale GameTools
+
+Diese Dienste sind Hilfsfunktionen, keine vorgefertigten Spielregeln. Jedes Modul muss unabhängig aktivierbar sein.
+
+| Modul | Zielumfang | Status |
+|---|---|---|
+| Timer | Countdown, Stoppuhr, Pause/Fortsetzen, Reset, synchronisierter Zielzeitpunkt | [~] lokaler One-shot-Timer vorhanden |
+| Score | Punkte, Ranking, Tie-Breaker, Rundenwertung | [~] lokales Scoreboard vorhanden |
+| Rounds | Rundenstart/-ende/-wechsel, Matchzustand | [~] TurnManager deckt Teile ab |
+| Teams | Teamverwaltung, Zuweisung, Teamwertung | [~] lokale Teamverwaltung vorhanden |
+| Inventory | Items, Mengen, add/remove/transfer, Kapazitätsregeln | [ ] |
+| Resources | Leben, Energie, Mana, Münzen und Ressourcenänderungen | [ ] |
+| Events | typisierte Spielereignisse und Trigger | [ ] |
+| Random | reproduzierbare Seeds, gemeinsamer Zufallsstrom und Shuffle | [ ] |
+| Voting | Abstimmungen, Quorum, Frist, Mehrheits-/Tie-Regel | [ ] |
+| Turn System | Zugreihenfolge, Zugzeit, Skip, Timeout, Autorisierung | [~] lokaler TurnManager vorhanden |
+| Quests | Ziele, Fortschritt, Status und Belohnungs-Hooks | [ ] |
+| Achievements | Bedingungen, Freischaltung, lokale oder serverseitige Speicherung | [ ] |
+
+Umsetzung:
+- [ ] Gemeinsame Service-Interfaces und Eventkonventionen festlegen.
+- [ ] Timer auf monotone Zeitmessung bzw. serverseitige Zeitreferenz auslegen; Hintergrundtab-Suspension dokumentieren.
+- [ ] Synchronisierte Timer speichern Zielzeit/Deadline statt sekündlich alle Clients hochzuzählen.
+- [ ] Score-Werte und Inventaroperationen als sichere Integer-/Domainoperationen validieren.
+- [ ] Zufall für reproduzierbare Matches mit Seed und Algorithmusversion spezifizieren; keine kryptografische Sicherheit vortäuschen.
+- [ ] Votes mit Frist, Berechtigung, Duplikatvermeidung und Ergebnisregel versehen.
+- [ ] Jede Funktion als local-only, peer-asserted oder server-authoritative deklarieren.
+- [ ] Persistenz und Synchronisierung nur bei expliziter Konfiguration aktivieren.
+- [ ] Unit- und Property-Tests für Grenzwerte, Reihenfolge, Wiederholung und Parallelität schreiben.
+
+**Abnahmekriterien:** Jedes GameTools-Modul kann allein aktiviert werden, besitzt einen dokumentierten Datenvertrag und zwingt kein Spiel zu einem bestimmten Regelwerk.
+
+---
+
+## 12. Phase 8 – Storage, Savegames und Datenverwaltung
+
+Bereits vorhanden:
+- [x] Memory- und IndexedDB-Adapter.
+- [x] Typed Collections, Index-Lookups, Versionierung und Migrationen.
+- [x] Lokale atomare Transaktionen.
+- [x] Persistente CRDT-Snapshots.
+
+Noch offen:
+- [ ] Einheitliche `game.storage`-Fassade definieren, ohne bestehende `game.db`-API unkompatibel zu machen.
+- [ ] Namespaces für Game-ID, Player-ID, Room-ID und lokale Installation erzwingen.
+- [ ] Savegame-Schema mit Version und Metadaten spezifizieren.
+- [ ] JSON-Import/Export mit Größenlimits, Schema-Validierung und optionaler Signatur ergänzen.
+- [ ] Automatisches Speichern mit konfigurierbarer Frequenz und explizitem Flush implementieren.
+- [ ] Wiederherstellung nach Reload/Crash und unvollständigen Schreibvorgängen testen.
+- [ ] Einstellungen und Spielerpräferenzen getrennt von Matchzustand speichern.
+- [ ] QuotaExceededError, private Browsing und fehlende IndexedDB-Fähigkeit sauber behandeln.
+- [ ] Datenlöschung und Export für Datenschutz/Benutzerkontrolle anbieten.
+- [ ] Speicheradapter-Conformance-Tests für Memory und IndexedDB bereitstellen.
+- [ ] Remote-/Cloud-Storage ausschließlich als optionalen Adapter mit anwendungsseitiger Authentifizierung planen.
+
+**Regel:** GameLink verwendet seinen eigenen IndexedDB-Namespace und überschreibt niemals Speicher des Spiels oder dessen globale Datenstrukturen.
+
+**Abnahmekriterien:** Savegames sind versioniert, validiert, exportierbar und nach Reload wiederherstellbar. Lokale Nutzung funktioniert ohne Backend.
+
+---
+
+## 13. Phase 9 – Statistiken, Ranglisten und Turniere
+
+### 13.1 Statistics
+
+- [ ] Lokale Spielerstatistiken und persönliche Rekorde bereitstellen.
+- [ ] Match-Historie, Siege/Niederlagen, Spielzeit und Rundenergebnisse modellieren.
+- [ ] Ergebnisexport (JSON/CSV) ergänzen.
+- [ ] Globale Ranglisten nur über vertrauenswürdigen Backend-Endpunkt anbieten.
+- [ ] Ranking-Schema, Saison, Filter, Pagination und Tie-Breaker spezifizieren.
+- [ ] Servervalidierung und Idempotenz für Ergebnisübermittlung verlangen.
+- [ ] Keine globale Rangliste aus ungeprüften P2P-Clientmeldungen aufbauen.
+
+### 13.2 Tournament
+
+- [ ] Turnier erstellen und konfigurieren.
+- [ ] Teilnehmer anmelden und zulässige Rollen prüfen.
+- [ ] Gruppenphase und Tabellenberechnung implementieren.
+- [ ] K.-o.-System und Turnierbaum bereitstellen.
+- [ ] Paarungen, Spielplan und Ergebnisannahme verwalten.
+- [ ] Automatische nächste Runde nur nach validierten Ergebnissen starten.
+- [ ] Teamturniere und Setzlisten optional unterstützen.
+- [ ] Lokalen Turniermodus von dauerhaftem Backend-Turnierdienst trennen.
+- [ ] Export/Import und Wiederherstellung des Turnierstands testen.
+
+**Abnahmekriterien:** Lokale Statistiken funktionieren offline. Öffentliche Ranglisten und persistente Turniere benötigen serverseitige Autorität und sind gegen manipulierte Resultate geschützt.
+
+---
+
+## 14. Phase 10 – Replay und Spectator
+
+### Replay
+- [ ] Versioniertes Eventformat definieren.
+- [ ] Nur freigegebene, deterministisch reproduzierbare Spielereignisse aufzeichnen.
+- [ ] Snapshots und Event-Log mit begrenzter Größe speichern.
+- [ ] Replay aus Snapshot plus Events rekonstruieren.
+- [ ] Zeitsteuerung: Play, Pause, Seek, Speed und Step unterstützen.
+- [ ] Game-Version, Schema-Version und erforderliche Replay-Kompatibilität speichern.
+- [ ] Datenschutz, Aufbewahrung und Export berücksichtigen.
+- [ ] Replays nicht als manipulationssicheren Beweis darstellen.
+
+### Spectator
+- [ ] Zuschauerrolle und Berechtigungen definieren.
+- [ ] Initialen Snapshot und anschließende Events übertragen.
+- [ ] Spectator-Streams von Spielerkanälen isolieren.
+- [ ] Optionalen Delay gegen Informationsvorteile ermöglichen.
+- [ ] Zuschauerzahl und Bandbreite begrenzen.
+- [ ] Reconnect über Snapshot-/Cursor-Protokoll ermöglichen.
+- [ ] Zuschauer können standardmäßig keine Spieloperationen ausführen.
+
+**Abnahmekriterien:** Zuschauer können einen laufenden Matchzustand kontrolliert lesen; Replay kann mit dokumentierter Spielversion reproduziert werden, soweit das Spiel deterministische Events liefert.
+
+---
+
+## 15. Phase 11 – Debugging, Diagnose und Entwicklerwerkzeuge
+
+Aktuell: [~] Events und Backend-Monitoring existieren; ein integrierter SDK-Netzwerkmonitor und Fault-Injection-Modus fehlen.
+
+- [ ] Einheitlichen Debug-Modus mit opt-in aktivieren.
+- [ ] Event-Logger mit konfigurierbarem Level und Größenlimits erstellen.
+- [ ] Netzwerkmonitor für Peerstatus, RTT, DataChannel-Status und Buffered Amount bereitstellen.
+- [ ] Nachrichtenmonitor mit Typ, Größe, Richtung und Deliverystatus erstellen; sensible Payloads standardmäßig redigieren.
+- [ ] Verbindungsdiagnose mit ICE-State, Candidate-Typ (ohne Geheimnisse) und Fehlerursache anbieten.
+- [ ] Stabile Fehlercodes und Troubleshooting-Dokumentation pflegen.
+- [ ] Paket-/Nachrichtenstatistiken und Bandbreitenmessung bereitstellen.
+- [ ] Simulierte Spieler/Test-Peers für lokale Entwicklung ermöglichen.
+- [ ] Latenz, Jitter, Paketverlust, Duplikate und Disconnect gezielt simulieren.
+- [ ] Diagnoseexport ohne Tokens, private Schlüssel oder persönliche Inhalte implementieren.
+- [ ] Debug-Features aus Production-Builds herauslassen oder explizit deaktiviert halten.
+
+**Abnahmekriterien:** Entwickler können typische Verbindungs- und Synchronisierungsfehler reproduzieren, diagnostizieren und einen redigierten Report exportieren.
+
+---
+
+## 16. Phase 12 – Security und Trust Boundaries
+
+Bereits vorhanden:
+- [x] Validierung und Größenlimits für Netzwerkframes.
+- [x] Authentifizierter SignalingHub mit Room-Scope und Limits.
+- [x] HMAC-Player-Token-Verifikation im Referenzbackend.
+- [x] Optionale Ed25519-Framesignaturen und signierte Key-Manifests.
+- [x] AuthoritativeRoom mit Authorization-Hook, Versionierung und Idempotenz.
+- [x] PostgreSQL-Persistenz und Redis-Clusterunterstützung im Referenzbackend.
+
+Weiter erforderlich:
+- [ ] Threat Model für Browserclient, P2P-Host, Backend, Storage und Signaling dokumentieren.
+- [ ] Player-Identität sicher an authentifizierte Sessions binden.
+- [ ] Client-IDs und Rollen niemals allein aus untrusted Payloads übernehmen.
+- [ ] Replay-Schutz, Nonces, Sequenzen und Ablaufzeiten für sicherheitskritische Operationen prüfen.
+- [ ] Rate Limits pro IP, Spieler, Room und Operation definieren.
+- [ ] Room-Join-Codes und Einladungen gegen Brute Force/Replay absichern.
+- [ ] Chat als Text behandeln; XSS-Tests für konsumierende Beispiele ergänzen.
+- [ ] TURN-Secrets und Backend-Schlüssel ausschließlich serverseitig speichern.
+- [ ] Tokenrotation, Widerruf, Ablauf und Session-Fencing testen.
+- [ ] Datenschutz: Datensparsamkeit, Löschung, Export und Retention dokumentieren.
+- [ ] Dependency-Audit und Security-Regressionstests in CI behalten.
+- [ ] Externe Security-Review vor 1.0 durchführen.
+
+**Vertrauensstufen müssen überall explizit sein:**
+
+1. Local: nur auf diesem Gerät bekannt.
+2. Peer-asserted: von einem anderen Client behauptet.
+3. Host-authoritative: vom Room-Host entschieden, aber nicht gegen einen böswilligen Host vertrauenswürdig.
+4. Server-authoritative: von einem vertrauenswürdigen Backend nach Spielregeln validiert.
+
+Ein Transport-ACK beweist nur Annahme durch den GameLink-Transport, nicht die Verarbeitung oder Rechtmäßigkeit einer Spielaktion. P2P ist kein Anti-Cheat. Globale Ranglisten, Käufe, Belohnungen und kompetitive Ergebnisse brauchen Servervalidierung oder ein separat geprüftes verifizierbares Verfahren.
+
+---
+
+## 17. Phase 13 – Optionales Backend und Betrieb
+
+### Bereits im Repository
+- [x] Transportneutraler SignalingHub.
+- [x] Node.js-Referenzhost mit WebSocket-Adapter.
+- [x] HMAC-Tokenprüfung, Origin-Allowlist, Heartbeats und Limits.
+- [x] Coturn-REST-Credential-Generator und Konfigurationsbeispiel.
+- [x] PostgreSQL-Snapshot-/Operation-Persistenz und serialisierte Room-Operationen.
+- [x] Authentifizierte HTTP-API und AuthoritativeClient.
+- [x] Redis Multi-Instance Signaling, Presence und Rate-Limit-Grundlage.
+- [x] SSE-Snapshot-Subscriptions und Key-Manifest-Endpunkte.
+- [x] Docker-/Compose-Referenzdeployment, Caddy-Profil, Monitoring und Backup-/Restore-Skripte.
+
+### Noch offen / Betreiberaufgaben
+- [ ] Core-/Browser-Exports strikt von Node-only Modulen trennen und Consumer-Build prüfen.
+- [ ] TLS/WSS mit realen Domains und Zertifikaten betreiben.
+- [ ] Coturn auf öffentlicher Infrastruktur installieren, Ports/Firewall und UDP/TCP/TLS-Fallback testen.
+- [ ] TURN-Credentials kurzlebig ausstellen und Secrets rotieren.
+- [ ] PostgreSQL-/Redis-HA, Backups, Restore-Drills und Retention konfigurieren.
+- [ ] Metrics, Logs, Alerts und Capacity Limits in Zielumgebung prüfen.
+- [ ] Multi-Instance-Failover, reconnect storms und Lasttests durchführen.
+- [ ] Datenschutz- und Löschkonzept für zentrale Daten festlegen.
+- [ ] Betreiberhandbuch mit Upgrade-/Rollback-Prozess pflegen.
+- [ ] Produktionsstatus erst nach realer Betriebsvalidierung als produktionsbereit bezeichnen.
+
+**Abnahmekriterien:** Ein Spiel kann lokale Funktionen und P2P ohne GameLink-Backend nutzen. Backend-Features sind optional, dokumentiert und nur dann aktiv, wenn eine Anwendung sie konfiguriert.
+
+---
+
+## 18. Phase 14 – Native Plattformadapter
+
+Erst beginnen, wenn Core-/Adapter-Verträge und Testvektoren stabil sind.
+
+### Godot
+- [ ] Integrationsweg entscheiden: GDScript-Bridge zuerst oder natives Plugin.
+- [ ] Gemeinsame Protokoll- und Storage-Verträge abbilden.
+- [ ] Zwei-Instanzen-Beispielprojekt bereitstellen.
+- [ ] Lifecycle bei Pause/Resume und Netzwerkwechsel testen.
+
+### Unity
+- [ ] C#-API für dieselben Verträge entwerfen.
+- [ ] Storage- und Transportadapter implementieren.
+- [ ] Beispielprojekt mit zwei verbundenen Clients erstellen.
+- [ ] Lifecycle, Suspend/Resume und Plattformbuilds testen.
+
+### Unreal Engine
 - [ ] C++-Modul-/Plugin-Grenzen festlegen.
-- [ ] Speicher- und Transportadapter implementieren.
-- [ ] Beispielprojekt mit zwei Clients erstellen.
-- [ ] Plattform-Builds und Protokolltests ergänzen.
+- [ ] Storage- und Transportadapter implementieren.
+- [ ] Zwei-Client-Beispielprojekt bereitstellen.
+- [ ] Plattformbuilds und Protokolltests ergänzen.
 
-**Abnahmekriterien je Engine:** Ein echtes Beispielprojekt kann Daten lokal speichern, zwei Instanzen verbinden und dieselben Protokoll- und CRDT-Tests bestehen. Erst dann wird die Engine als unterstützt beworben.
+### Native Conformance
+- [ ] Gemeinsame JSON-Testvektoren für Nachrichten, Signale, Snapshots und Fehler anlegen.
+- [ ] CRDT-Testvektoren für G-Counter/OR-Set bereitstellen.
+- [ ] Signaturalgorithmen, Key-Formate und Canonical JSON plattformübergreifend fixieren.
+- [ ] Adapter-Conformance-Suite für alle Implementierungen ausführen.
+- [ ] Plattform erst dann als unterstützt deklarieren, wenn Beispiel und CI bestehen.
 
-### Phase 6 – Backend als optionale Erweiterung härten
+---
 
-- [x] SignalingHub und optionale Backend-Grundbausteine vorhanden.
-- [x] PostgreSQL-/Redis-Integrationen im Referenzbackend vorhanden.
-- [x] Backend-Deployment-Dokumentation vorhanden.
-- [ ] Core-Import und Browser-Bundle dürfen keine Serverlaufzeit voraussetzen.
-- [ ] Backend-Features als klar getrennte Exports oder separates Paket strukturieren.
-- [ ] Authentifizierung, Autorisierung, Rate Limits und Secrets weiter prüfen.
-- [ ] Deployment-, Backup- und Restore-Prozesse real testen.
-- [ ] Single-Server- und Multi-Server-Betrieb getrennt dokumentieren.
-- [ ] TURN-Fallback und restriktive NAT-Szenarien auf echten Netzen testen.
+## 19. Phase 15 – Release, Kompatibilität und Wartung
 
-**Abnahmekriterien:** Ein Spiel kann vollständig ohne Backend laufen. Wer zentrale Autorität oder serverbasiertes Signaling benötigt, kann diese Funktionen gezielt hinzufügen.
+- [ ] Öffentliche API-Stabilitätsregeln und Deprecation-Prozess festlegen.
+- [ ] Semantische Versionierung für SDK und separates Protokollversioning anwenden.
+- [ ] Changelog und Migrationshinweise verpflichtend pflegen.
+- [ ] `npm pack` Inhalt, ESM/CJS/IIFE, Typen und Bundlegrößen prüfen.
+- [ ] Release-Provenance und veröffentlichte Artefakte verifizieren.
+- [ ] Dokumentation pro Plattform und Supportmatrix veröffentlichen.
+- [ ] Security Policy, Issue Templates und Fehlerreporting pflegen.
+- [ ] Beispielprojekte für Plain HTML und TypeScript pflegen; native Beispiele erst nach Adapterfertigstellung.
+- [ ] CI-Matrix für unterstützte Browser/Laufzeiten aufbauen.
+- [ ] Erst nach Erfüllung aller 1.0-Gates stabile 1.0 veröffentlichen.
 
-### Phase 7 – Release und langfristige Wartung
+### 1.0 Release-Gates
 
-- [ ] API-Stabilitätsregeln und Deprecation-Prozess definieren.
-- [ ] Semantische Versionierung einführen.
-- [ ] Dokumentation pro Plattform mit klarer Support-Matrix veröffentlichen.
-- [ ] Minimalbeispiele für HTML, TypeScript, Godot, Unity und Unreal pflegen.
-- [ ] CI-Matrix für unterstützte Laufzeiten und Plattformadapter aufbauen.
-- [ ] Security-Policy, Fehlerberichte und Release-Prozess veröffentlichen.
-- [ ] Erst nach erfüllten Abnahmekriterien eine stabile 1.0 veröffentlichen.
+- [ ] Core ohne DOM/IndexedDB importierbar.
+- [ ] Plain-HTML-Integration auf sauberem Consumer-Projekt getestet.
+- [ ] Room-Join-/Leave-Workflow mit mehreren echten Browsern getestet.
+- [ ] Browserintegration mindestens Chromium, Firefox und WebKit/Safari abgedeckt.
+- [ ] iPadOS Safari auf realen Geräten getestet.
+- [ ] WLAN-zu-WLAN, Hotspot und restriktive NATs getestet; TURN-Fallback dokumentiert.
+- [ ] Reconnect, Outbox, Snapshot-Recovery und Duplicate-Handling unter Fault Injection geprüft.
+- [ ] Sicherheitsreview und Trust-Boundaries abgeschlossen.
+- [ ] Öffentliche API, Fehlercodes und Protokollversion stabil dokumentiert.
+- [ ] Keine kritischen oder hohen offenen Sicherheits-/Datenverlustfehler.
+- [ ] Release- und Rollback-Prozess reproduzierbar.
 
-## 4. Priorisierung
+---
 
-Die Reihenfolge ist bewusst gewählt:
+## 20. Priorisierte nächste Arbeitspakete
 
-1. **Zuerst Web und pures HTML zuverlässig machen.** Das ist das Hauptziel und liefert eine nutzbare Bibliothek.
-2. **Dann Core und Adapter trennen.** Ohne diese Trennung würde jede native Plattform eine zweite, schwer wartbare Implementierung erzwingen.
-3. **Danach Protokolltests stabilisieren.** Sie verhindern, dass Plattformen inkompatibel werden.
-4. **Erst dann native Engines anbinden.** So wird nicht dieselbe Logik mehrfach neu entwickelt.
-5. **Backend unabhängig halten.** Serverfunktionen erweitern das System, sind aber keine Pflichtkomponente.
+Diese Reihenfolge minimiert Architektur-Rückbau und baut auf dem echten Ist-Stand auf.
 
-## 5. Nicht-Ziele
+| Reihenfolge | Arbeitspaket | Umfang | Abhängigkeit | Ergebnis |
+|---:|---|---|---|---|
+| 1 | Dokumentationsabgleich | README, SPECIFICATION, PROJECT_CONTEXT, API, Status | Keine | Widerspruchsfreie Grundlage |
+| 2 | Browser-/Storage-Härtung | IndexedDB Integration, Migration, Reload, Fehlerfälle | Bestehende DB | Verlässliche lokale Persistenz |
+| 3 | Core Module Registry | Module Lifecycle, Dependency Resolver, Capabilities | Core | Einheitliche optionale Module |
+| 4 | Adapter Contracts | Storage, Transport, Crypto, Clock, Lifecycle | Module Registry teilweise parallel | Plattformneutraler Core |
+| 5 | Room Lifecycle | Create/Join/Leave, Codes, Invite, QR, Discovery | Network/Signaling | Tatsächliche Multiplayer-Räume |
+| 6 | Player/Presence | Profile, Status, Roles, session binding | Rooms | Vollständige Spielerverwaltung |
+| 7 | Lobby | Ready, Teams, Auswahl, Countdown, Start/Pause | Player/Rooms | Lobby-Workflow |
+| 8 | Sync API v2 | Realtime unreliable + reliable operations + recovery | Transport/Rooms | Einheitliche Zustands-Synchronisierung |
+| 9 | Chat v2 | Private/Team/System Chat und Moderation | Player/Rooms | Vollständige Kommunikation |
+| 10 | GameTools v1 | Timer/Score/Rounds/Teams plus Inventory/Resources/Votes/Turns | Sync optional | Wiederverwendbare Spielmechaniken |
+| 11 | Debug Toolkit | Metrics, Monitor, Fault Injection | Network/Sync | Diagnostizierbares SDK |
+| 12 | Statistics/Leaderboard | Local zuerst, Backend-authoritative global | Storage/Backend | Verlässliche Statistiken |
+| 13 | Replay/Spectator | Eventlog, Snapshot, Zuschauerstream | Sync/Storage | Replay und Zuschauer |
+| 14 | Tournament | Brackets, Gruppen, Spielplan | Rooms/Statistics | Wettbewerbe |
+| 15 | Backend Production Validation | TLS, TURN, HA, Restore, Load, Monitoring | Backend vorhanden | Betrieblich validierte optionale Dienste |
+| 16 | Native Adapter | Godot, Unity, Unreal einzeln | Adapter/Conformance | Plattformübergreifende Engine-Unterstützung |
+| 17 | 1.0 Release | API freeze, Security, Browser matrix, Release | Alle P0/P1 Gates | Stabiler Release |
+
+Jedes Arbeitspaket wird in kleine, thematisch getrennte Pull Requests aufgeteilt. Keine riesigen PRs, die mehrere unabhängige Module gleichzeitig verändern.
+
+---
+
+## 21. Pull-Request- und Implementierungsregeln
+
+Jeder PR muss:
+
+1. Ein klar begrenztes Ziel und eine Liste geänderter öffentliche APIs nennen.
+2. Bestehenden Code vor Neuentwicklung prüfen und vorhandene Klassen wiederverwenden.
+3. Tests für Erfolg, Fehler, Grenzwerte, Parallelität und Cleanup enthalten.
+4. Dokumentation und Beispiele im selben PR aktualisieren.
+5. `README.md` aktualisieren, wenn Verhalten, Features, Anforderungen oder Projektstatus geändert werden.
+6. `SPECIFICATION.md`, `PROJECT_CONTEXT.md`, `IMPLEMENTATION-PLAN.md` und `docs/IMPLEMENTATION-STATUS.md` bei relevanten Architektur-/Statusänderungen synchronisieren.
+7. Folgende Checks ausführen, sofern vom PR betroffen:
+   - `npm run typecheck`
+   - `npm test`
+   - `npm run build`
+   - `npm run test:backend`
+   - Demo typecheck/build
+   - Consumer-/Package-Tests
+   - Deployment-/Docker-Checks
+8. Keine Secrets, privaten TURN-Schlüssel oder Zugangstokens committen.
+9. Keine ungetestete Funktion als fertig markieren.
+10. Bei API-Änderungen Migrationshinweise und Kompatibilitätstests ergänzen.
+
+### Definition of Done je Feature
+
+Ein Feature ist erst fertig, wenn:
+- öffentlicher Vertrag und Typen dokumentiert sind;
+- Modul optional aktivierbar ist, sofern es kein Core-Bestandteil ist;
+- Tests Erfolg, Fehler, Grenzwerte, Parallelität und Cleanup abdecken;
+- Ressourcen deterministisch freigegeben werden;
+- Browser-/Plattformgrenzen dokumentiert sind;
+- Beispielverwendung tatsächlich funktioniert;
+- README und Statusdokumente stimmen;
+- erforderliche CI-Prüfungen erfolgreich sind.
+
+---
+
+## 22. Nicht-Ziele und technische Grenzen
 
 - Kein obligatorischer dauerhaft laufender GameLink-Server.
-- Kein serverseitiger Zwang für lokale Speicherung oder direkte Peer-Verbindungen.
-- Keine Behauptung, dass jede Plattform alle Browserfunktionen unterstützt.
-- Keine native Engine als „unterstützt“ deklarieren, bevor ein lauffähiges Beispiel und automatisierte Tests existieren.
-- Keine eigene Implementierung der Spielregeln für jede Plattform, wenn sie als plattformneutrale Logik formuliert werden können.
+- Kein serverseitiger Zwang für lokale Speicherung, lokale GameTools oder direkte P2P-Verbindungen.
+- Keine Garantie, dass WebRTC in jedem Netzwerk direkt verbinden kann.
+- QR ist ein manueller Signalingtransport, kein NAT-/Firewall-Bypass und keine Identitätsauthentifizierung.
+- STUN garantiert keine Verbindung; TURN kann erforderlich sein.
+- Ein P2P-Host ist keine vertrauenswürdige Instanz gegen einen böswilligen Host.
+- Clientseitige Validierung ist kein Anti-Cheat.
+- Globale Ranglisten, dauerhafte Konten, zentrale Matchsuche und vertrauenswürdige Turnierergebnisse benötigen einen vertrauenswürdigen Dienst.
+- Browser können Hintergrundtabs drosseln oder einfrieren; GameLink garantiert keinen permanenten Hintergrundprozess.
+- Native Engines gelten erst nach eigenem Adapter, Beispiel und Conformance-Tests als unterstützt.
+- GameLink implementiert nicht die individuellen Regeln, Physik, Darstellung oder Ökonomie eines Spiels.
 
-## 6. Definition von „fertig“
+---
 
-GameLink.js gilt erst dann als plattformübergreifend belastbar, wenn:
+## 23. Langfristige Definition des Projekterfolgs
 
-- die Web-/HTML-Integration ohne Framework funktioniert;
-- der Core ohne Browserglobals importierbar ist;
-- Speicher und Transport austauschbar sind;
-- alle Adapter dieselben Protokoll- und CRDT-Testvektoren bestehen;
-- native Plattformen eigene lauffähige Beispiele und CI-Prüfungen haben;
-- Serverdienste vollständig optional bleiben;
-- Supportumfang und bekannte Einschränkungen offen dokumentiert sind.
+GameLink.js erfüllt das Ziel eines universellen Multiplayer- und Game-Backend-SDKs, wenn:
+
+- ein Entwickler es in einer einfachen HTML-Datei ohne Framework einbinden kann;
+- lokale Speicherung und lokale GameTools ohne Server funktionieren;
+- zwei oder mehr Geräte über P2P-Räume verbinden können, sofern der Netzwerkpfad dies erlaubt;
+- Räume, Spieler, Lobby, Chat und Synchronisierung eine konsistente API besitzen;
+- häufige Echtzeitdaten verlusttolerant und zuverlässige Spielaktionen nachvollziehbar übertragen werden;
+- optionale Module unabhängig aktiviert und getestet werden;
+- Backend-Funktionen nur bei Bedarf verwendet werden;
+- globale/kompetitive Daten serverseitig autorisiert sind;
+- Browser und spätere native Adapter dieselben Protokoll- und Conformance-Regeln erfüllen;
+- Entwickler Fehler diagnostizieren, Daten exportieren und Sessions zuverlässig beenden können;
+- eine stabile, dokumentierte und getestete 1.0 veröffentlicht ist.
