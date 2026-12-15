@@ -781,11 +781,14 @@ socket.send(JSON.stringify({
 }));
 
 // Browser: list public rooms from the optional reference backend.
-const response = await fetch("https://backend.example/api/games/my-game/rooms?limit=20", {
-  headers: { authorization: "Bearer " + playerToken }
+import { discoverRooms } from "@gamelink-js/core";
+
+const rooms = await discoverRooms({
+  endpoint: "https://backend.example",
+  gameId: "my-game",
+  token: playerToken,
+  limit: 20
 });
-if (!response.ok) throw new Error("Room discovery failed");
-const { rooms } = await response.json();
 // Select a room and join its roomId using the normal authenticated signaling join.
 ```
 
