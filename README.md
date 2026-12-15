@@ -586,3 +586,6 @@ The `SignedKeyManifestClient` wraps authenticated manifest retrieval, SSE update
 ### Transport-backed room lifecycle
 
 The optional `TransportRoom` manages peer membership and room-scoped messages through a `PlatformTransportAdapter`. Pair it with `createWebRTCTransportAdapter()` to reuse your application's negotiated peers. Signaling and discovery remain application-owned; no persistent GameLink server is required. See [the transport room API](docs/API.md#transport-backed-rooms).
+
+
+Automatic peer reconnect is optional on `TransportRoom` and delegates replacement negotiation to the configured transport adapter. It is disabled by default; applications must opt in and resynchronize game state after a replacement connection.

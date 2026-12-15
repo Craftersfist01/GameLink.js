@@ -682,3 +682,35 @@ room.close();
 ```
 
 `connectPeer` delegates connection creation to the supplied adapter. The room then owns membership, peer-ready/state/leave events, message framing and cleanup. The application still owns peer discovery and signaling; this API does not start a server or guarantee a direct network path. Use `close()` to release every connected transport, or `removePeer(id)` to leave one peer.
+
+
+### Optional automatic peer reconnect
+
+`TransportRoom` can retry a dropped transport connection when the adapter knows how to negotiate a replacement. Reconnect is opt-in:
+
+```ts
+const room = new TransportRoom({
+  gameId: "my-game",
+  roomId: "room-123",
+  localPlayerId: "local-player",
+  transport,
+  reconnect: {
+    enabled: true,
+    maxAttempts: 5,
+    initialDelayMs: 500,
+    maxDelayMs: 15_000
+  }
+});
+
+room.on("peerreconnecting", ({ playerId, attempt, delayMs }) => {
+  console.log("Rejoining", playerId, attempt, delayMs);
+});
+room.on("peerreconnected", ({ playerId }) => {
+  console.log("Peer transport restored:", playerId);
+});
+room.on("reconnectfailed", ({ playerId, attempt, error }) => {
+  console.warn("Reconnect attempt failed", playerId, attempt, error);
+});
+```
+
+The room retains peer membership during retries and reuses the original connection metadata. The transport adapter's `connect()` implementation must perform fresh signaling/negotiation. After the configured attempts are exhausted, the peer is removed. Explicit `removePeer()` and room `close()` cancel pending retries. Reconnection restores transport only; the game should resynchronize state/snapshots before trusting the peer's gameplay state.
