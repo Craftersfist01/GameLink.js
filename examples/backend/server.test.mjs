@@ -357,9 +357,9 @@ test("replica stability API binds leases to the authenticated player and persist
 }, async t => {
   const gameId = "replica-api-test";
   const roomId = randomUUID();
-  const { app, httpUrl, url } = await start({ DATABASE_URL: process.env.TEST_DATABASE_URL, REPLICA_REGISTRY_SECRET: registrySecret });
+  const { app, httpUrl, url } = await start({ DATABASE_URL: process.env.TEST_DATABASE_URL, REDIS_URL: process.env.TEST_REDIS_URL, REPLICA_REGISTRY_SECRET: registrySecret });
   t.after(() => app.close());
-  const observer = await start({ DATABASE_URL: process.env.TEST_DATABASE_URL, REPLICA_REGISTRY_SECRET: registrySecret });
+  const observer = await start({ DATABASE_URL: process.env.TEST_DATABASE_URL, REDIS_URL: process.env.TEST_REDIS_URL, REPLICA_REGISTRY_SECRET: registrySecret });
   t.after(() => observer.app.close());
   const socket = new WebSocket(url, { origin });
   t.after(() => socket.close());
@@ -368,9 +368,10 @@ test("replica stability API binds leases to the authenticated player and persist
   socket.send(JSON.stringify({ protocol: "gamelink-signaling", version: 1, type: "join", gameId, roomId, token: token("replica-owner") }));
   await joined;
   const base = `${httpUrl}/api/games/${gameId}/rooms/${roomId}/replicas`;
+  const registryUrl = process.env.TEST_REDIS_URL ? observer.httpUrl : httpUrl;
   const auth = playerId => ({ authorization: `Bearer ${token(playerId)}`, "x-gamelink-replica-registry-key": registrySecret, "content-type": "application/json" });
   const playerAuth = playerId => ({ authorization: `Bearer ${token(playerId)}`, "content-type": "application/json" });
-  const register = await fetch(`${base}/register`, {
+  const register = await fetch(`${registryUrl}/api/games/${gameId}/rooms/${roomId}/replicas/register`, {
     method: "POST",
     headers: playerAuth("replica-owner"),
     body: JSON.stringify({ replicaId: "device-a" })
@@ -482,7 +483,7 @@ test("replica stability API binds leases to the authenticated player and persist
   const otherJoined = nextMessage(otherSocket);
   otherSocket.send(JSON.stringify({ protocol: "gamelink-signaling", version: 1, type: "join", gameId, roomId, token: token("different-player") }));
   await otherJoined;
-  const otherOwner = await fetch(`${base}/register`, {
+  const otherOwner = await fetch(`${registryUrl}/api/games/${gameId}/rooms/${roomId}/replicas/register`, {
     method: "POST",
     headers: playerAuth("different-player"),
     body: JSON.stringify({ replicaId: "device-a" })
