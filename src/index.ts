@@ -116,3 +116,6 @@ export type {
 
 export { createBrowserPlatformAdapter } from "./platform/BrowserPlatformAdapter";
 export type { BrowserPlatformAdapterOptions } from "./platform/BrowserPlatformAdapter";
+
+export { TransportRoom } from "./network/TransportRoom";
+export type { TransportRoomOptions, TransportRoomEvents, TransportRoomBroadcastResult } from "./network/TransportRoom";
