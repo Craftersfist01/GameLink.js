@@ -59,7 +59,7 @@ Pin the authority public key in clients. Feed received envelopes to `SignedKeyMa
 
 ## Replica leave lifecycle
 
-The trusted server-to-server replica registry now exposes `POST /api/games/:gameId/rooms/:roomId/replicas/unregister` with `replicaId` and `sessionId`. It removes only the currently active session, fences subsequent heartbeats/ACKs from that session, and removes that replica from the stable-vector calculation. Call it when the application confirms a player/device has left. The registry still requires your game server to authorize room membership and to mark synchronization only after the full CRDT snapshot is durably applied.
+The replica registry follows live signaling-room membership. A player can call `POST /api/games/:gameId/rooms/:roomId/replicas/register` after joining and `heartbeat` while connected using their player bearer token; the backend rejects registration/heartbeat unless that player is currently in the room. In a Redis deployment, membership is checked against the shared Redis room directory. `POST .../unregister` removes only the active session and can be called during leave cleanup. The trusted game server must use `REPLICA_REGISTRY_SECRET` for `synchronized`, `acknowledge` and `stable-vector`; browser clients must never receive this secret. Mark synchronization only after the full CRDT snapshot has been durably applied, and derive watermarks from actual durable CRDT state.
 
 ## Encrypted off-site backup timer
 
