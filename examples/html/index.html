@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GameLink.js – HTML example</title>
+</head>
+<body>
+  <h1>GameLink.js in plain HTML</h1>
+  <pre id="output">Initialisiere…</pre>
+
+  <!-- Install @gamelink-js/core first, then serve this file from your project root. -->
+  <script src="./node_modules/@gamelink-js/core/dist/gamelink.global.js"></script>
+  <script>
+    (async () => {
+      const { GameLink } = window.GameLink;
+      const game = new GameLink({
+        gameId: "plain-html-demo",
+        playerName: "Browser Player",
+        database: { adapter: "indexeddb" }
+      });
+
+      await game.init();
+      const players = game.db.collection("players");
+      await players.set(game.playerId, {
+        name: game.playerName,
+        score: 0
+      });
+
+      document.querySelector("#output").textContent =
+        JSON.stringify(await players.get(game.playerId), null, 2);
+
+      // Close the local database when the page is left.
+      window.addEventListener("pagehide", () => void game.destroy(), { once: true });
+    })().catch(error => {
+      document.querySelector("#output").textContent = error.stack || String(error);
+    });
+  </script>
+</body>
+</html>
