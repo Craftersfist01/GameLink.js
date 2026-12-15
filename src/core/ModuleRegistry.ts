@@ -44,10 +44,14 @@ export function detectCapabilities(overrides: CapabilityOverrides = {}): Runtime
     secureContext: root.isSecureContext === true
   };
 
-  const features = Object.freeze({ ...detected, ...overrides.features });
+  const features = Object.freeze({
+    ...detected,
+    ...overrides.features,
+    secureContext: overrides.secureContext ?? overrides.features?.secureContext ?? detected.secureContext
+  });
   return Object.freeze({
     runtime: overrides.runtime ?? runtime,
-    secureContext: overrides.secureContext ?? features.secureContext,
+    secureContext: features.secureContext,
     features
   });
 }
