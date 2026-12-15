@@ -16,6 +16,7 @@ test("ESM and CommonJS consumers can import the published package entry", async 
     assert.equal(typeof api.Database, "function");
     assert.equal(typeof api.Room, "function");
     assert.equal(typeof api.ReplicaStabilityClient, "function");
+    assert.equal(typeof api.SignedKeyManifestClient, "function");
     assert.equal(typeof api.PersistentMeshCrdtSync, "function");
   }
 });
@@ -39,6 +40,7 @@ test("plain-script IIFE exposes the same browser API on the global object", asyn
   assert.equal(typeof sandbox.GameLink.GameLink, "function");
   assert.equal(typeof sandbox.GameLink.Database, "function");
   assert.equal(typeof sandbox.GameLink.ReplicaStabilityClient, "function");
+  assert.equal(typeof sandbox.GameLink.SignedKeyManifestClient, "function");
 });
 
 test("npm package contains all advertised runtime and type entry files", () => {
