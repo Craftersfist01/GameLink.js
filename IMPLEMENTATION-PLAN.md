@@ -804,3 +804,13 @@ GameLink.js erfüllt das Ziel eines universellen Multiplayer- und Game-Backend-S
 - Browser und spätere native Adapter dieselben Protokoll- und Conformance-Regeln erfüllen;
 - Entwickler Fehler diagnostizieren, Daten exportieren und Sessions zuverlässig beenden können;
 - eine stabile, dokumentierte und getestete 1.0 veröffentlicht ist.
+
+
+### Validated QR Pairing Payloads (15.12.2026)
+
+- [x] Shared versioned offer/answer invite schema.
+- [x] Player-ID and signal-role validation.
+- [x] Payload size limits and five-minute default expiry.
+- [x] QR demo uses the shared parser/serializer instead of a private envelope.
+- [ ] Optional one-time invitation authentication/consumption must be backed by an explicit trusted service or a separately designed peer challenge; QR alone is not identity proof.
+- [ ] Full room discovery and automatic invite-link signaling remain open.
