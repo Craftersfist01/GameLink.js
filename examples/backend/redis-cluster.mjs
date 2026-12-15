@@ -61,7 +61,7 @@ export async function createRedisSignalingCluster(url, { serverId = randomUUID()
     try { event = JSON.parse(message); } catch { return; }
     if (!event || event.sourceServerId === serverId) return;
     if (event.kind === "relay" && event.targetServerId !== serverId) return;
-    if (event.kind !== "relay" && event.kind !== "presence" && event.kind !== "snapshot") return;
+    if (event.kind !== "relay" && event.kind !== "presence" && event.kind !== "snapshot" && event.kind !== "key-manifest") return;
     for (const listener of listeners) {
       try { listener(event); } catch (error) { logger.error?.("[GameLink Redis delivery]", error); }
     }
@@ -130,6 +130,12 @@ export async function createRedisSignalingCluster(url, { serverId = randomUUID()
       if (closed) return;
       await publisher.publish(CHANNEL, JSON.stringify({
         kind: "snapshot", sourceServerId: serverId, gameId, roomId, snapshot
+      }));
+    },
+    async publishKeyManifest({ playerId, envelope }) {
+      if (closed) return;
+      await publisher.publish(CHANNEL, JSON.stringify({
+        kind: "key-manifest", sourceServerId: serverId, playerId, envelope
       }));
     },
     subscribe(listener) {
