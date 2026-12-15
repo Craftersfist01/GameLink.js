@@ -581,3 +581,8 @@ The repository contains a standalone [plain HTML consumer example](examples/html
 
 
 The `SignedKeyManifestClient` wraps authenticated manifest retrieval, SSE updates, key publication and revocation. Its envelopes must still be verified with a pinned `SignedKeyManifestVerifier`; see [the lifecycle guide](docs/REPLICA-LIFECYCLE.md).
+
+
+### Transport-backed room lifecycle
+
+The optional `TransportRoom` manages peer membership and room-scoped messages through a `PlatformTransportAdapter`. Pair it with `createWebRTCTransportAdapter()` to reuse your application's negotiated peers. Signaling and discovery remain application-owned; no persistent GameLink server is required. See [the transport room API](docs/API.md#transport-backed-rooms).
