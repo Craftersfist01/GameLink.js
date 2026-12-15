@@ -507,22 +507,19 @@ test("PostgreSQL advisory locks serialize operations across backend instances", 
   const roomId = randomUUID();
   const url = `${first.httpUrl}/api/games/${gameId}/rooms/${roomId}/operations`;
   const auth = { authorization: `Bearer ${token("verified-player")}`, "content-type": "application/json" };
-  const [a, b] = await Promise.all([
-    fetch(url, { method: "POST", headers: auth, body: JSON.stringify({
-      operationId: "instance-a", action: { type: "add-score", amount: 3 }
-    }) }),
-    fetch(`${second.httpUrl}/api/games/${gameId}/rooms/${roomId}/operations`, {
-      method: "POST", headers: auth, body: JSON.stringify({
-        operationId: "instance-b", action: { type: "add-score", amount: 4 }
-      })
-    })
-  ]);
-  assert.equal(a.status, 200);
-  assert.equal(b.status, 200);
+  const operations = await Promise.all(Array.from({ length: 24 }, (_, index) => {
+    const targetUrl = index % 2 === 0 ? url : second.httpUrl + "/api/games/" + gameId + "/rooms/" + roomId + "/operations";
+    return fetch(targetUrl, {
+      method: "POST",
+      headers: auth,
+      body: JSON.stringify({ operationId: "concurrent-" + index, action: { type: "add-score", amount: 1 } })
+    });
+  }));
+  assert.ok(operations.every(response => response.status === 200));
   const snapshot = await fetch(`${first.httpUrl}/api/games/${gameId}/rooms/${roomId}/snapshot`, {
     headers: { authorization: auth.authorization }
   });
   const value = await snapshot.json();
-  assert.equal(value.version, 2);
-  assert.equal(value.state.score, 7);
+  assert.equal(value.version, 24);
+  assert.equal(value.state.score, 24);
 });
