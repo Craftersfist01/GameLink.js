@@ -337,6 +337,24 @@ test("invite-only rooms reject public discovery and expired invite credentials",
   assert.match(message.error, /cannot be publicly discoverable/);
 });
 
+test("signaling hub rejects an already expired room invite before creating a room", async t => {
+  const { app, url } = await start();
+  t.after(() => app.close());
+  const socket = new WebSocket(url, { origin });
+  t.after(() => socket.close());
+  await new Promise((resolve, reject) => { socket.once("open", resolve); socket.once("error", reject); });
+  const response = nextMessage(socket);
+  socket.send(JSON.stringify({
+    protocol: "gamelink-signaling", version: 1, type: "join",
+    gameId: "expired-invite-game", roomId: "expired-invite-room",
+    token: token("expired-invite-player"), inviteOnly: true,
+    roomSecret: "9".repeat(64), inviteExpiresAt: Date.now() - 1
+  }));
+  const message = await response;
+  assert.equal(message.type, "error");
+  assert.match(message.error, /expire/);
+});
+
 test("Redis invite-only admission verifies the room secret across backend instances", {
   skip: !process.env.TEST_REDIS_URL
 }, async t => {
