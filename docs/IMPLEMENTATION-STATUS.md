@@ -55,3 +55,6 @@ This document distinguishes implemented SDK/reference-backend capabilities from 
 ## Validation status
 
 CI is configured to exercise PostgreSQL 16 and Redis 7. A successful CI run is required before merging changes. Passing repository tests does not establish production readiness; deployment-specific integration and real-device testing remain necessary.
+
+
+- Shared `PairingInvite` helpers now create, serialize and validate versioned offer/answer QR/text payloads with player-ID checks, signal-role checks, size limits and a five-minute default expiry. The browser QR demo uses this shared format. Invites remain unauthenticated signaling payloads; they do not provide room discovery or identity verification.
