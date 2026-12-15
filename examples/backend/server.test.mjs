@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createHmac, randomUUID, generateKeyPairSync, verify as verifySignature } from "node:crypto";
+import { createHmac, randomUUID, generateKeyPairSync, sign as signChallenge, verify as verifySignature } from "node:crypto";
 import { WebSocket } from "ws";
 import { createBackendServer, createCoturnIceServers, verifyPlayerToken } from "./server.mjs";
 
@@ -140,10 +140,28 @@ test("authenticated key manifest API publishes, serves and revokes signed public
   t.after(() => app.close());
   const frameKey = generateKeyPairSync("ed25519");
   const publicKeySpki = frameKey.publicKey.export({ format: "der", type: "spki" }).toString("base64url");
+  const proofFor = (keyId, publicKey) => signChallenge(
+    null,
+    Buffer.from("GameLink-Key-Registration\\n" + playerId + "\\n" + keyId + "\\n" + publicKeySpkiFor(keyId, publicKey)),
+    publicKey.privateKey
+  ).toString("base64url");
+  const publicKeySpkiFor = (_keyId, publicKey) =>
+    publicKey.publicKey.export({ format: "der", type: "spki" }).toString("base64url");
+  const badProof = await fetch(`${httpUrl}/api/me/key-manifest`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token(playerId)}`, "content-type": "application/json" },
+    body: JSON.stringify({ keyId: "device-key-1", publicKeySpki, proof: "invalid-proof" })
+  });
+  assert.equal(badProof.status, 403);
+  const proof = signChallenge(
+    null,
+    Buffer.from("GameLink-Key-Registration\\n" + playerId + "\\n" + "device-key-1" + "\\n" + publicKeySpki),
+    frameKey.privateKey
+  ).toString("base64url");
   const publish = await fetch(`${httpUrl}/api/me/key-manifest`, {
     method: "POST",
     headers: { authorization: `Bearer ${token(playerId)}`, "content-type": "application/json" },
-    body: JSON.stringify({ keyId: "device-key-1", publicKeySpki })
+    body: JSON.stringify({ keyId: "device-key-1", publicKeySpki, proof })
   });
   assert.equal(publish.status, 200);
   const envelope = await publish.json();
@@ -173,10 +191,15 @@ test("authenticated key manifest API publishes, serves and revokes signed public
 
   const secondFrameKey = generateKeyPairSync("ed25519");
   const secondPublicKeySpki = secondFrameKey.publicKey.export({ format: "der", type: "spki" }).toString("base64url");
+  const secondProof = signChallenge(
+    null,
+    Buffer.from("GameLink-Key-Registration\\n" + playerId + "\\n" + "device-key-2" + "\\n" + secondPublicKeySpki),
+    secondFrameKey.privateKey
+  ).toString("base64url");
   const publishSecond = await fetch(`${httpUrl}/api/me/key-manifest`, {
     method: "POST",
     headers: { authorization: `Bearer ${token(playerId)}`, "content-type": "application/json" },
-    body: JSON.stringify({ keyId: "device-key-2", publicKeySpki: secondPublicKeySpki })
+    body: JSON.stringify({ keyId: "device-key-2", publicKeySpki: secondPublicKeySpki, proof: secondProof })
   });
   assert.equal(publishSecond.status, 200);
   const rotatedManifestEvent = await nextManifestEvent();
