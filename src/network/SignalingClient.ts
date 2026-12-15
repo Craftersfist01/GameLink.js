@@ -90,7 +90,8 @@ export class SignalingClient {
       if (typeof options.roomSecret !== "string" || !/^[a-f0-9]{64}$/.test(options.roomSecret)) {
         throw new TypeError("Invite-only rooms require a 256-bit roomSecret.");
       }
-      if (!Number.isSafeInteger(options.inviteExpiresAt) || (options.inviteExpiresAt as number) <= Date.now()) {
+      if (!Number.isSafeInteger(options.inviteExpiresAt) || (options.inviteExpiresAt as number) <= Date.now()
+        || (options.inviteExpiresAt as number) > Date.now() + 7 * 24 * 60 * 60 * 1000) {
         throw new TypeError("Invite-only rooms require a future inviteExpiresAt timestamp.");
       }
     } else if (options.roomSecret !== undefined || options.inviteExpiresAt !== undefined) {
