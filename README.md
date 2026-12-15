@@ -581,3 +581,6 @@ The repository contains a standalone [plain HTML consumer example](examples/html
 
 
 The `SignedKeyManifestClient` wraps authenticated manifest retrieval, SSE updates, key publication and revocation. Its envelopes must still be verified with a pinned `SignedKeyManifestVerifier`; see [the lifecycle guide](docs/REPLICA-LIFECYCLE.md).
+
+
+The QR pairing demo uses the shared `PairingInvite` format: versioned offer/answer payloads, size validation and a five-minute default expiry. QR exchange remains manual signaling, not identity authentication or a NAT bypass.
