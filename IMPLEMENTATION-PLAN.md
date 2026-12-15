@@ -813,3 +813,13 @@ GameLink.js erfüllt das Ziel eines universellen Multiplayer- und Game-Backend-S
 - [x] Room-scoped message framing, sender/delivery validation, direct send and partial-failure broadcast.
 - [ ] Room discovery, invite codes/links, QR signaling workflow and host migration.
 - [ ] Reconnect policy integrated with room membership and peer replacement.
+
+
+### Transport Peer-Reconnect (15.12.2026)
+
+- [x] Opt-in reconnect policy on `TransportRoom`, disabled by default.
+- [x] Bounded exponential backoff and maximum-attempt handling.
+- [x] Retain room membership during retries; emit reconnecting/reconnected/failed events.
+- [x] Cancel pending retries when peer is removed or room closes.
+- [ ] Application-level state/snapshot resynchronization after transport replacement.
+- [ ] Room discovery, invite codes/links, QR signaling workflow and host migration.
