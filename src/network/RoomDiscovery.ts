@@ -88,8 +88,15 @@ export async function discoverRooms(options: DiscoverRoomsOptions): Promise<Sign
     throw new RoomDiscoveryError("Room discovery returned an invalid response.", response.status);
   }
   const rooms = (payload as { rooms: unknown[] }).rooms;
-  if (rooms.length > limit || rooms.some(room => !isRoomSummary(room, options.gameId))) {
-    throw new RoomDiscoveryError("Room discovery returned invalid room metadata.", response.status);
+  if (rooms.length > limit) {
+    throw new RoomDiscoveryError("Room discovery returned more rooms than requested.", response.status);
   }
-  return rooms;
+  const validatedRooms: SignalingRoomSummary[] = [];
+  for (const room of rooms) {
+    if (!isRoomSummary(room, options.gameId)) {
+      throw new RoomDiscoveryError("Room discovery returned invalid room metadata.", response.status);
+    }
+    validatedRooms.push(room);
+  }
+  return validatedRooms;
 }
