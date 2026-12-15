@@ -58,3 +58,6 @@ CI is configured to exercise PostgreSQL 16 and Redis 7. A successful CI run is r
 
 
 - `TransportRoom` now owns adapter-backed peer membership, scoped message framing, ready/state/leave events, partial broadcast failures and deterministic cleanup. The application still owns signaling and peer discovery; no server is started by these APIs.
+
+
+- `TransportRoom` supports opt-in automatic peer transport reconnect with bounded exponential backoff, reconnect lifecycle events, metadata reuse and cancellation on peer/room removal. The adapter/application still owns replacement signaling; application-level state resynchronization remains required.
