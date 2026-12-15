@@ -682,3 +682,33 @@ connection.send(new TextEncoder().encode("hello"), "reliable");
 ```
 
 The example's `applicationSignaling` is application code, not a GameLink service. No server, WebSocket, or background process is started by this adapter. Reliable messages retain the existing GameLink acknowledgement/retry behavior; unreliable messages use the existing unordered, zero-retransmit data channel. The bridge wraps payload bytes in a small Base64 transport frame because the current peer protocol is JSON-envelope based.
+
+
+## Transport-backed rooms
+
+Use `TransportRoom` when you want room membership and messaging to run through the platform transport contract rather than attaching WebRTC `PeerConnection` objects directly.
+
+```ts
+import { TransportRoom, createWebRTCTransportAdapter } from "@gamelink-js/core";
+
+const transport = createWebRTCTransportAdapter(async ({ peerId }) => {
+  // Create the PeerConnection and complete your own QR/manual or custom signaling.
+  return await negotiatePeerWithYourApp(peerId);
+});
+
+const room = new TransportRoom({
+  gameId: "my-game",
+  roomId: "room-123",
+  localPlayerId: "local-player",
+  transport
+});
+
+await room.connectPeer("remote-player");
+room.on("message", ({ playerId, message }) => {
+  console.log(playerId, message.type, message.payload);
+});
+room.sendTo("remote-player", "chat", { text: "hello" });
+room.close();
+```
+
+`connectPeer` delegates connection creation to the supplied adapter. The room then owns membership, peer-ready/state/leave events, message framing and cleanup. The application still owns peer discovery and signaling; this API does not start a server or guarantee a direct network path. Use `close()` to release every connected transport, or `removePeer(id)` to leave one peer.
