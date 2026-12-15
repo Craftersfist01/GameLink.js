@@ -7,7 +7,7 @@ import type {
   PlatformCryptoAdapter,
   PlatformRandomAdapter,
   PlatformStorageAdapter
-} from "./PlatformAdapter";
+} from "../core/PlatformAdapter";
 
 export interface BrowserPlatformAdapterOptions {
   /** IndexedDB database name used by the adapter's isolated key-value store. */
