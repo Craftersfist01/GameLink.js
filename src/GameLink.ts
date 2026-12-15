@@ -8,11 +8,13 @@ import {
 } from "./core/ModuleRegistry";
 import { Database } from "./database/Database";
 import type { DatabaseOptions } from "./database/types";
+import { assertPlatformAdapter, type PlatformAdapter } from "./core/PlatformAdapter";
 
 export interface GameLinkModuleContext {
   readonly game: GameLink;
   readonly db: Database;
   readonly capabilities: RuntimeCapabilities;
+  readonly platformAdapter: PlatformAdapter | undefined;
   readonly [key: string]: unknown;
 }
 
@@ -27,6 +29,8 @@ export interface GameLinkOptions {
   moduleDefinitions?: readonly GameLinkModule<GameLinkModuleContext>[];
   /** Primarily useful for tests and platform adapters with known capabilities. */
   capabilityOverrides?: CapabilityOverrides;
+  /** Optional platform implementation for clock, secure randomness and platform services. */
+  platformAdapter?: PlatformAdapter;
 }
 
 export interface GameLinkEvents {
@@ -48,6 +52,7 @@ export class GameLink {
   readonly playerName: string;
   readonly events = new EventEmitter<GameLinkEvents>();
   readonly capabilities: RuntimeCapabilities;
+  readonly platformAdapter: PlatformAdapter | undefined;
   readonly modules = new ModuleRegistry<GameLinkModuleContext>();
   db!: Database;
   private initialized = false;
@@ -62,7 +67,10 @@ export class GameLink {
     this.gameId = options.gameId;
     this.playerId = createId();
     this.playerName = options.playerName ?? "Player";
-    this.capabilities = detectCapabilities(options.capabilityOverrides);
+    this.platformAdapter = options.platformAdapter
+      ? assertPlatformAdapter(options.platformAdapter)
+      : undefined;
+    this.capabilities = this.platformAdapter?.capabilities ?? detectCapabilities(options.capabilityOverrides);
     for (const module of options.moduleDefinitions ?? []) this.modules.register(module);
     this.modules.enable(options.enabledModules ?? []);
   }
@@ -96,7 +104,8 @@ export class GameLink {
       await this.modules.initialize({
         game: this,
         db: database,
-        capabilities: this.capabilities
+        capabilities: this.capabilities,
+        platformAdapter: this.platformAdapter
       });
 
       if (this.destroyed) {
