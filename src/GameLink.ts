@@ -102,10 +102,14 @@ export class GameLink {
   private async initialize(): Promise<this> {
     let database: Database | undefined;
     try {
-      database = await Database.open({
+      const databaseOptions: DatabaseOptions = {
         name: `gamelink:${this.gameId}`,
         ...this.options.database
-      });
+      };
+      if (databaseOptions.adapter === undefined && this.platformAdapter?.createDatabaseAdapter) {
+        databaseOptions.adapter = await this.platformAdapter.createDatabaseAdapter(databaseOptions);
+      }
+      database = await Database.open(databaseOptions);
 
       if (this.destroyed) {
         database.close();
