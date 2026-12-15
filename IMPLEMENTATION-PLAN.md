@@ -718,7 +718,7 @@ Diese Reihenfolge minimiert Architektur-Rückbau und baut auf dem echten Ist-Sta
 | 1 | Dokumentationsabgleich | README, SPECIFICATION, PROJECT_CONTEXT, API, Status | Keine | Widerspruchsfreie Grundlage |
 | 2 | Browser-/Storage-Härtung | IndexedDB Integration, Migration, Reload, Fehlerfälle | Bestehende DB | Verlässliche lokale Persistenz |
 | 3 | Core Module Registry | Module Lifecycle, Dependency Resolver, Runtime Capabilities | Core | [x] Implementiert; Adapter Contracts und Bundle-Splitting bleiben separate Aufgaben |
-| 4 | Adapter Contracts | Storage, Transport, Crypto, Clock, Lifecycle | Module Registry teilweise parallel | Plattformneutraler Core |
+| 4 | Adapter Contracts | Storage, Transport, Crypto, Clock, Lifecycle | Module Registry teilweise parallel | [~] Contracts + Browser adapter + WebRTC bridge vorhanden; Node/native adapters, vollständige Transportintegration und Conformance-Suites offen |
 | 5 | Room Lifecycle | Create/Join/Leave, Codes, Invite, QR, Discovery | Network/Signaling | Tatsächliche Multiplayer-Räume |
 | 6 | Player/Presence | Profile, Status, Roles, session binding | Rooms | Vollständige Spielerverwaltung |
 | 7 | Lobby | Ready, Teams, Auswahl, Countdown, Start/Pause | Player/Rooms | Lobby-Workflow |
@@ -804,3 +804,13 @@ GameLink.js erfüllt das Ziel eines universellen Multiplayer- und Game-Backend-S
 - Browser und spätere native Adapter dieselben Protokoll- und Conformance-Regeln erfüllen;
 - Entwickler Fehler diagnostizieren, Daten exportieren und Sessions zuverlässig beenden können;
 - eine stabile, dokumentierte und getestete 1.0 veröffentlicht ist.
+
+
+### Aktueller Adapter-Fortschritt (15.12.2026)
+
+- [x] Browser-/Worker-Adapter mit Clock, sicherer Zufallsquelle, WebCrypto und IndexedDB-Integration.
+- [x] WebRTC-Bridge: Eine von der Anwendung ausgehandelte `PeerConnection` kann als `PlatformTransportConnection` verwendet werden.
+- [x] Die Bridge bildet Reliable/Unreliable, Sender-ID, Byte-Payloads, Verbindungsstatus und Cleanup ab.
+- [ ] Peer-Erstellung und Signaling in einen vollständigen, weiterhin optionalen Room-/Transport-Lifecycle integrieren.
+- [ ] Node-Transportadapter und gemeinsame Adapter-Conformance-Suite ergänzen.
+- [ ] Plattformübergreifende Fehler-, Abbruch- und Backpressure-Verträge testen.
