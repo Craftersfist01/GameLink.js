@@ -1,4 +1,5 @@
 import type { RuntimeCapabilities } from "./ModuleRegistry";
+import type { DatabaseAdapter, DatabaseOptions } from "../database/types";
 
 export type PlatformTimerHandle = unknown;
 
@@ -63,6 +64,8 @@ export interface PlatformAdapter {
   readonly clock: PlatformClockAdapter;
   readonly random: PlatformRandomAdapter;
   readonly storage?: PlatformStorageAdapter;
+  /** Creates the native collection database adapter for the supplied GameLink database options. */
+  readonly createDatabaseAdapter?: (options: DatabaseOptions) => Promise<DatabaseAdapter>;
   readonly transport?: PlatformTransportAdapter;
   readonly crypto?: PlatformCryptoAdapter;
 }
@@ -111,6 +114,9 @@ export function assertPlatformAdapter(value: PlatformAdapter): PlatformAdapter {
     || typeof value.storage.close !== "function"
   )) {
     throw new PlatformAdapterError("Platform storage adapter does not implement the required contract.", "INVALID_ADAPTER");
+  }
+  if (value.createDatabaseAdapter && typeof value.createDatabaseAdapter !== "function") {
+    throw new PlatformAdapterError("Platform database adapter factory must be a function.", "INVALID_ADAPTER");
   }
   if (value.transport && typeof value.transport.connect !== "function") {
     throw new PlatformAdapterError("Platform transport adapter does not implement connect().", "INVALID_ADAPTER");
