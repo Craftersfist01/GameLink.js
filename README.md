@@ -571,3 +571,6 @@ For protected Prometheus metrics, Grafana dashboards and PostgreSQL backup/resto
 ## Replica lifecycle and key persistence
 
 The SDK now includes `ReplicaStabilityClient` for player-authenticated registration, automatic lease heartbeats and explicit unregister. Trusted game-server code must use the backend-only helper in `examples/backend/replica-stability-service-client.mjs` for `synchronized`, `acknowledge` and `stable-vector`; never expose `REPLICA_REGISTRY_SECRET` to clients. The application must supply actor watermarks from its own durable operation protocol—do not derive them by combining G-Counter and OR-Set state maxima. See [Replica lifecycle and durable acknowledgements](docs/REPLICA-LIFECYCLE.md) for the full integration contract.
+
+
+The repository contains a standalone [plain HTML consumer example](examples/html/README.md). It installs the local package and loads the IIFE bundle directly without a framework or bundler.
