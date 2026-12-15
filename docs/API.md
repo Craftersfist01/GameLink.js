@@ -10,7 +10,7 @@ import { GameLink } from "./src";
 const game = new GameLink({
   gameId: "my-game",
   playerName: "Player 1",
-  database: { adapter: "indexeddb" }
+  // The browser adapter supplies the IndexedDB collection database automatically.
 });
 await game.init();
 await game.destroy();
@@ -115,7 +115,41 @@ The adapter is validated when GameLink is constructed. Its runtime must match th
 
 The random adapter is used to generate the local player ID. If no adapter is supplied, GameLink uses Web Crypto when available. It does not fall back to Math.random for identity generation.
 
-These interfaces are contracts, not complete platform implementations. Existing IndexedDB and WebRTC classes are not yet fully routed through the injected storage and transport interfaces. A custom adapter must not be assumed to replace those implementations until the relevant module is explicitly migrated and covered by conformance tests. In particular, transport reliability semantics and crypto key formats must remain consistent across adapters.
+### Built-in browser adapter
+
+For browser and worker games, GameLink includes a native adapter factory. It uses a monotonic clock, Web Crypto secure randomness, optional IndexedDB-backed namespaced key-value storage and Web Crypto digest/sign/verify operations:
+
+```ts
+import { GameLink, createBrowserPlatformAdapter } from "@gamelink-js/core";
+
+const platformAdapter = createBrowserPlatformAdapter({
+  storageDatabaseName: "my-game-platform",
+  storageNamespace: "my-game"
+});
+
+const game = new GameLink({
+  gameId: "my-game",
+  platformAdapter,
+  database: { adapter: "indexeddb" }
+});
+
+await game.init();
+
+// Optional modules can use the adapter's namespaced key-value storage.
+await game.platformAdapter?.storage?.set("preferences", { sound: true });
+const preferences = await game.platformAdapter?.storage?.get<{ sound: boolean }>("preferences");
+
+await game.destroy();
+await game.platformAdapter?.storage?.close();
+```
+
+The factory does not start a server. When IndexedDB is available, it also supplies the native GameLink collection database adapter automatically. `GameLink.init()` passes its game-scoped database name, schema version, indexes and migrations to the factory. The existing `game.db` API, atomic transactions and collection indexes are preserved. Set `database: false` to disable this integration, or explicitly choose `database: { adapter: "memory" }` to override it.
+
+The separate optional key-value store is included only when IndexedDB is available and not disabled with `storage: false`. Its `clear()` removes only keys belonging to the configured namespace. Set `database: false` and `storage: false` to disable both IndexedDB-backed services.
+
+The built-in browser adapter does not yet provide a peer transport adapter. WebRTC offer/answer signaling is a separate concern and must be supplied by the application; the current `PeerConnection` remains the supported WebRTC implementation.
+
+These interfaces are contracts, not a complete platform migration. Existing IndexedDB and WebRTC classes are not yet fully routed through the injected storage and transport interfaces. A custom adapter must not be assumed to replace those implementations until the relevant module is explicitly migrated and covered by conformance tests. In particular, transport reliability semantics and crypto key formats must remain consistent across adapters.
 
 ## Local database
 
