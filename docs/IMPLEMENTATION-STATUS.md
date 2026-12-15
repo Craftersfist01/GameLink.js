@@ -7,7 +7,7 @@ This document distinguishes implemented SDK/reference-backend capabilities from 
 - Browser-local database abstractions with memory and IndexedDB adapters.
 - WebRTC peer connections, reliable/unreliable data channels, bounded ACK/retry handling and a persistent reliable outbox.
 - Reconnect manager for application-supplied signaling callbacks.
-- State-based G-Counter and OR-Set CRDTs, mesh gossip, optional Ed25519 frame signing plus authority-signed key manifests with expiry, sequence/rollback checks, rotation and revocation, peer authorization, bounded state and relay paths.
+- State-based G-Counter and OR-Set CRDTs, mesh gossip, optional Ed25519 frame signing plus authority-signed key manifests with expiry, sequence/rollback checks, durable verifier-state export/restore, rotation and revocation, peer authorization, bounded state and relay paths.
 - IndexedDB-backed CRDT snapshot persistence.
 - Leased replica membership, session fencing, full-snapshot synchronization gates, acknowledgement vectors and stable-vector calculation through `ReplicaStabilityTracker`; the PostgreSQL adapter serializes cross-process updates and stores only hashed replica session tokens. The reference backend exposes server-to-server authenticated replica lifecycle endpoints.
 - `MeshCrdtSync.compactStableSets()` to gate OR-Set tombstone compaction on the minimum watermark of all live synchronized replicas.
