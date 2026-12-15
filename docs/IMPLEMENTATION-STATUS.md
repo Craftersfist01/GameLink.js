@@ -6,7 +6,7 @@ This document distinguishes implemented SDK/reference-backend capabilities from 
 
 - Per-instance optional module registry with explicit activation, dependency ordering, cycle/duplicate validation, capability requirements, initialization rollback and reverse-order cleanup.
 - Runtime capability snapshot for WebRTC, IndexedDB, WebCrypto, BroadcastChannel, WebSocket, Service Workers and secure contexts; test/platform overrides do not provide polyfills.
-- Platform adapter contracts for clock, secure random bytes, optional key-value storage, peer transport and crypto; GameLink validates and exposes an injected adapter to optional modules, and uses its secure random source for player IDs. A built-in browser/worker adapter now provides a monotonic clock, Web Crypto randomness and crypto operations, plus optional namespaced IndexedDB key-value storage.
+- Platform adapter contracts for clock, secure random bytes, optional key-value storage, peer transport and crypto; GameLink validates and exposes an injected adapter to optional modules, and uses its secure random source for player IDs. A built-in browser/worker adapter now provides a monotonic clock, Web Crypto randomness and crypto operations, optional namespaced IndexedDB key-value storage, and a database factory that reuses the existing IndexedDB collection adapter while preserving indexes, migrations and transactions.
 
 - Browser-local database abstractions with memory and IndexedDB adapters.
 - WebRTC peer connections, reliable/unreliable data channels, bounded ACK/retry handling and a persistent reliable outbox.
@@ -26,7 +26,8 @@ This document distinguishes implemented SDK/reference-backend capabilities from 
 
 ## Adapter migration still open
 
-- The adapter interfaces are implemented, but existing IndexedDB and WebRTC classes are not yet fully backed by the injected contracts.
+- The browser adapter now injects the existing IndexedDB collection adapter into GameLink by default when IndexedDB is available. The IndexedDB implementation still uses its browser-native API internally; a fully abstract cross-platform storage backend and shared storage conformance suite remain open.
+- WebRTC PeerConnection is not yet backed by the injected transport contract.
 - Browser, Node and native adapter implementations, signaling abstraction, scheduler/cancellation contracts and full conformance suites remain open.
 - Do not claim Godot, Unity or Unreal support until native implementations pass shared protocol and adapter tests.
 
