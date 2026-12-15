@@ -148,7 +148,7 @@ export class TransportRoom {
     }));
 
     let installingStateListener = true;
-    let initialState = connection.state;
+    let initialState: PlatformTransportConnection["state"] = connection.state;
     const unsubscribeState = connection.onStateChange(state => {
       initialState = state;
       if (!installingStateListener) this.handlePeerState(remotePlayerId, entry, state);
