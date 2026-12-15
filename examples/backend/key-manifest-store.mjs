@@ -148,7 +148,7 @@ export function createPostgresKeyManifestStore(
       if (typeof proof !== "string" || !/^[a-zA-Z0-9_-]+$/.test(proof)) {
         throw new TypeError("A base64url Ed25519 proof-of-possession signature is required.");
       }
-      const challenge = Buffer.from("GameLink-Key-Registration\\n" + playerId + "\\n" + keyId + "\\n" + publicKeySpki);
+      const challenge = Buffer.from("GameLink-Key-Registration\n" + playerId + "\n" + keyId + "\n" + publicKeySpki);
       if (!verify(null, challenge, framePublicKey, Buffer.from(proof, "base64url"))) {
         throw new Error("Public key proof-of-possession verification failed.");
       }
