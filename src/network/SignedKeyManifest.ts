@@ -137,6 +137,7 @@ export class SignedKeyManifestAuthority {
 export class SignedKeyManifestVerifier {
   private readonly lastSequence = new Map<string, number>();
   private readonly revokedByPlayer = new Map<string, Set<string>>();
+  private applyTail: Promise<void> = Promise.resolve();
   private constructor(private readonly authorityKey: CryptoKey, private readonly keyring: Ed25519FrameKeyring) {}
 
   static async create(authorityPublicKeySpki: string, keyring: Ed25519FrameKeyring): Promise<SignedKeyManifestVerifier> {
@@ -189,6 +190,12 @@ export class SignedKeyManifestVerifier {
   }
 
   async apply(envelope: SignedKeyManifestEnvelope, now = Date.now()): Promise<void> {
+    const task = this.applyTail.then(() => this.applySerial(envelope, now));
+    this.applyTail = task.catch(() => undefined);
+    return task;
+  }
+
+  private async applySerial(envelope: SignedKeyManifestEnvelope, now: number): Promise<void> {
     if (!envelope || typeof envelope.signature !== "string") throw new TypeError("Invalid signed manifest envelope.");
     const manifest = envelope.manifest;
     validateManifest(manifest);
