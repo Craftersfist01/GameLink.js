@@ -110,6 +110,7 @@ const manifests = new SignedKeyManifestClient({
   getToken: () => auth.getShortLivedGameLinkToken()
 });
 
+const verifier = await SignedKeyManifestVerifier.create(pinnedAuthorityPublicKeySpki, keyring);
 const savedVerifierState = await db.get<SignedKeyManifestVerifierState>(
   "security",
   "key-manifest-verifier-v1"
@@ -122,15 +123,16 @@ await db.set("security", "key-manifest-verifier-v1", verifier.exportState());
 
 const controller = new AbortController();
 let manifestTail = Promise.resolve();
-void manifests.subscribe(peerPlayerId, envelope => {
+const subscription = manifests.subscribe(peerPlayerId, envelope => {
   manifestTail = manifestTail.then(async () => {
     await verifier.apply(envelope);
     await db.set("security", "key-manifest-verifier-v1", verifier.exportState());
   }).catch(reportManifestError);
-}, { signal: controller.signal });
+}, { signal: controller.signal }).catch(reportManifestError);
 
 // On leaving the room or disposing the key service:
 controller.abort();
+await subscription;
 await manifestTail;
 ```
 
