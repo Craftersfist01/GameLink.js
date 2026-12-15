@@ -95,6 +95,7 @@ export function serializeRoomInvite(invite: RoomInvite, maxBytes = MAX_ROOM_INVI
     throw new RangeError("maxBytes must be a positive safe integer.");
   }
   const encoded = JSON.stringify(invite);
+  if (encoded === undefined) throw new TypeError("Room invite is not serializable.");
   if (new TextEncoder().encode(encoded).byteLength > maxBytes) {
     throw new RangeError("GameLink room invite exceeds the configured maximum size.");
   }
