@@ -57,6 +57,7 @@ Status-Legende: `[x]` umgesetzt bzw. dokumentiert, `[ ]` offen. Ein Haken bedeut
 - [x] Player-authentifizierten Replica-Lease-Client mit Heartbeat und explizitem Unregister ergänzen.
 - [x] Backend-only Helper für vertrauenswürdige Synchronisierungs- und Watermark-Endpunkte ergänzen.
 - [x] Verifier-State um aktive Manifest-Public-Keys ergänzen und Restore nach Neustart testen.
+- [x] Authentifizierten HTTP-/SSE-Client für Abruf, Veröffentlichung und Widerruf von Key-Manifests ergänzen.
 - [x] Installations- und HTML-Beispiel dokumentieren.
 - [x] Den HTML-Beispielpfad nach einem echten lokalen Paketinstallations- und Build-Test verifizieren.
 - [x] Automatisierten Consumer-Test ergänzen: ESM-/CommonJS-Importe, IIFE-Global und npm-Pack-Inhalt prüfen.
