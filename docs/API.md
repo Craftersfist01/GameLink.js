@@ -762,3 +762,50 @@ room.on("reconnectfailed", ({ playerId, attempt, error }) => {
 ```
 
 The room retains membership while retries run. The adapter's `connect()` method must perform fresh signaling/negotiation. After the configured attempts are exhausted, the peer is removed. `removePeer()` and `close()` cancel pending retries. Reconnection restores transport only: the game must resynchronize its state or load a fresh snapshot before trusting the peer's gameplay state.
+
+
+## Optional WebSocket signaling client
+
+The optional `SignalingClient` connects to the reference backend, authenticates the player token, joins a game room and relays WebRTC offer/answer descriptions. It does not create `PeerConnection` instances or define the game's identity/authority rules.
+
+```ts
+import { SignalingClient, PeerConnection } from "@gamelink-js/core";
+
+const signaling = new SignalingClient({
+  url: "wss://backend.example/signaling",
+  gameId: "my-game",
+  roomId: "room-123",
+  token: playerToken,
+  discoverable: true,
+  roomName: "Friday co-op"
+});
+
+signaling.on("peer-joined", async ({ playerId }) => {
+  // The host creates the peer connection and sends the offer through signaling.
+  const peer = new PeerConnection({
+    gameId: "my-game",
+    roomId: "room-123",
+    playerId: joined.playerId,
+    iceServers: joined.iceServers
+  });
+  const offer = await peer.createOffer();
+  signaling.sendOffer(playerId, offer);
+});
+
+signaling.on("offer", async ({ fromPlayerId, signal }) => {
+  // The joining player accepts the offer and returns an answer.
+  const peer = new PeerConnection({
+    gameId: "my-game",
+    roomId: "room-123",
+    playerId: joined.playerId,
+    iceServers: joined.iceServers
+  });
+  const answer = await peer.acceptOffer(signal);
+  signaling.sendAnswer(fromPlayerId, answer);
+});
+
+const joined = await signaling.connect();
+console.log(joined.playerId, joined.peers);
+```
+
+The client also exposes `peer-left`, `answer`, `ice`, `error` and `close` events, plus `sendIceCandidate()`, `leave()` and `close()`. The current `PeerConnection` implementation gathers ICE candidates before returning an offer/answer (non-trickle mode), so separate ICE relay is only needed by applications implementing their own trickle-ICE flow. The backend remains optional: without it, applications can use the QR/link and copy/paste pairing helpers with their own signaling exchange.
