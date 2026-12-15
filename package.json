@@ -52,7 +52,8 @@
     "node": ">=18"
   },
   "overrides": {
-    "esbuild": "0.28.2"
+    "esbuild": "0.28.2",
+    "rollup": "4.71.0"
   },
   "dependencies": {},
   "browser": "./dist/gamelink.js",
