@@ -65,6 +65,33 @@ describe("SignedKeyManifestVerifier", () => {
     await expect(verifier.apply(await authority.sign({ ...manifest, sequence: 0 }), now)).rejects.toThrow("rollback");
   });
 
+
+  it("rehydrates the authority from a securely stored PKCS#8 key", async () => {
+    const generated = await SignedKeyManifestAuthority.generate();
+    const restored = await SignedKeyManifestAuthority.importPrivateKey(
+      generated.provisioningPrivateKeyPkcs8,
+      generated.publicKeySpki
+    );
+    expect(restored.publicKeySpki).toBe(generated.publicKeySpki);
+    const manifest = {
+      version: 1 as const,
+      playerId: "alice",
+      sequence: 1,
+      issuedAt: 1000,
+      expiresAt: 2000,
+      keys: [],
+      revokedKeyIds: []
+    };
+    const envelope = await restored.sign(manifest);
+    const bob = await Ed25519FrameKeyring.generate("bob", "bob-key");
+    const verifier = await SignedKeyManifestVerifier.create(generated.publicKeySpki, bob.keyring);
+    await expect(verifier.apply(envelope, 1500)).resolves.toBeUndefined();
+    await expect(SignedKeyManifestAuthority.importPrivateKey(
+      generated.provisioningPrivateKeyPkcs8,
+      (await Ed25519FrameKeyring.generate("wrong", "wrong-key")).publicKeySpki
+    )).rejects.toThrow("does not match");
+  });
+
   it("does not allow a revoked key ID to be reintroduced", async () => {
     const authority = await SignedKeyManifestAuthority.generate();
     const alice = await Ed25519FrameKeyring.generate("alice", "key-1");
