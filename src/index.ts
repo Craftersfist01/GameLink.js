@@ -116,3 +116,20 @@ export type {
 
 export { createBrowserPlatformAdapter } from "./platform/BrowserPlatformAdapter";
 export type { BrowserPlatformAdapterOptions } from "./platform/BrowserPlatformAdapter";
+
+export {
+  PAIRING_INVITE_KIND,
+  PAIRING_INVITE_VERSION,
+  DEFAULT_PAIRING_INVITE_TTL_MS,
+  DEFAULT_PAIRING_INVITE_MAX_BYTES,
+  createPairingInvite,
+  serializePairingInvite,
+  parsePairingInvite
+} from "./network/PairingInvite";
+export type {
+  PairingInvite,
+  PairingOfferInvite,
+  PairingAnswerInvite,
+  CreatePairingInviteOptions,
+  ParsePairingInviteOptions
+} from "./network/PairingInvite";
