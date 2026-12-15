@@ -75,7 +75,7 @@ export type ModuleRegistryState = "registered" | "initializing" | "initialized" 
 interface RegisteredModule<TContext extends GameLinkModuleContext> {
   definition: GameLinkModule<TContext>;
   state: ModuleRegistryState;
-  cleanup?: () => void | Promise<void>;
+  cleanup: (() => void | Promise<void>) | undefined;
 }
 
 export class ModuleRegistryError extends Error {
@@ -109,7 +109,7 @@ export class ModuleRegistry<TContext extends GameLinkModuleContext = GameLinkMod
     if (module.dependencies?.includes(module.id)) {
       throw new ModuleRegistryError(`Module "${module.id}" cannot depend on itself.`, "DEPENDENCY_CYCLE");
     }
-    this.modules.set(module.id, { definition: module, state: "registered" });
+    this.modules.set(module.id, { definition: module, state: "registered", cleanup: undefined });
     return this;
   }
 
