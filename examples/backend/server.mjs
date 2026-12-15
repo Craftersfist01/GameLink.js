@@ -423,7 +423,7 @@ export function createBackendServer({ env = process.env, logger = console } = {}
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         const status = error?.statusCode ?? (error instanceof TypeError || error instanceof RangeError ? 400
-          : /not active|cannot be rebound|revoked key ID/i.test(message) ? 409 : 500;
+          : /not active|cannot be rebound|revoked key ID/i.test(message) ? 409 : 500);
         sendJson(response, status, { error: status >= 500 ? "Internal server error." : message }, origin);
       }
       return;
