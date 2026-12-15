@@ -102,8 +102,12 @@ export class SignalingClient {
     this.connectPromise = new Promise((resolve, reject) => {
       let settled = false;
       const timeout = setTimeout(() => {
+        if (settled) return;
+        settled = true;
         const error = new Error("Timed out connecting to the GameLink signaling backend.");
-        this.failConnect(error, reject, () => settled, value => { settled = value; });
+        this.events.emit("error", error);
+        reject(error);
+        this.close();
       }, this.options.connectTimeoutMs ?? 10_000);
 
       const finish = (error?: Error, result?: SignalingJoinResult) => {
@@ -218,8 +222,12 @@ export class SignalingClient {
     const socket = this.socket;
     this.socket = undefined;
     this.joined = undefined;
-    if (socket && socket.readyState < 2) socket.close(1000, "Leaving GameLink room");
-    this.events.removeAllListeners();
+    if (socket && socket.readyState < 2) {
+      try { socket.close(1000, "Leaving GameLink room"); }
+      catch { this.events.removeAllListeners(); }
+    } else {
+      this.events.removeAllListeners();
+    }
   }
 
   private sendSignal(type: "offer" | "answer", targetPlayerId: string, signalText: string): void {
@@ -317,16 +325,4 @@ export class SignalingClient {
       && typeof (value as Record<string, unknown>).error === "string";
   }
 
-  private failConnect(
-    error: Error,
-    reject: (error: Error) => void,
-    isSettled: () => boolean,
-    setSettled: (value: boolean) => void
-  ): void {
-    if (isSettled()) return;
-    setSettled(true);
-    this.events.emit("error", error);
-    reject(error);
-    this.close();
-  }
 }
