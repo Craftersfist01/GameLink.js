@@ -31,11 +31,16 @@ function validatePublicKey(publicKeySpki) {
   if (typeof publicKeySpki !== "string" || !/^[a-zA-Z0-9_-]+$/.test(publicKeySpki)) {
     throw new TypeError("publicKeySpki must be a base64url-encoded Ed25519 SPKI key.");
   }
-  const key = createPublicKey({
-    key: Buffer.from(publicKeySpki, "base64url"),
-    format: "der",
-    type: "spki"
-  });
+  let key;
+  try {
+    key = createPublicKey({
+      key: Buffer.from(publicKeySpki, "base64url"),
+      format: "der",
+      type: "spki"
+    });
+  } catch {
+    throw new TypeError("publicKeySpki is not a valid DER SubjectPublicKeyInfo key.");
+  }
   if (key.asymmetricKeyType !== "ed25519") throw new TypeError("Only Ed25519 public keys are accepted.");
   return key;
 }
