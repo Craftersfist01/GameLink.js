@@ -48,6 +48,7 @@ interface TransportPeerEntry {
   reconnectAttempts: number;
   reconnectTimer?: ReturnType<typeof setTimeout>;
   reconnecting: boolean;
+  pendingReconnectAttempt?: number;
 }
 
 function toError(value: unknown): Error {
@@ -130,11 +131,8 @@ export class TransportRoom {
 
     const entry: TransportPeerEntry = { connection, disposers: [], ready: false, connectOptions: { ...options }, reconnectAttempts: 0, reconnecting: false };
     this.peers.set(remotePlayerId, entry);
-    this.bindConnection(remotePlayerId, entry, connection);
-
     this.events.emit("peerjoin", { playerId: remotePlayerId });
-    installingStateListener = false;
-    this.handlePeerState(remotePlayerId, entry, initialState);
+    this.bindConnection(remotePlayerId, entry, connection);
   }
 
   removePeer(remotePlayerId: string, closeConnection = true): boolean {
@@ -231,6 +229,12 @@ export class TransportRoom {
     if (state === "open" && !entry.ready) {
       entry.ready = true;
       this.events.emit("peerready", { playerId });
+      if (entry.pendingReconnectAttempt !== undefined) {
+        const attempt = entry.pendingReconnectAttempt;
+        entry.pendingReconnectAttempt = undefined;
+        entry.reconnectAttempts = 0;
+        this.events.emit("peerreconnected", { playerId, attempt });
+      }
     } else if (state !== "open") {
       entry.ready = false;
     }
@@ -288,6 +292,7 @@ export class TransportRoom {
     if (this.closed || this.peers.get(playerId) !== entry || entry.reconnecting) return;
     entry.reconnecting = true;
     const attempt = ++entry.reconnectAttempts;
+    let retry = false;
     try {
       const replacement = await this.options.transport.connect({ ...entry.connectOptions, peerId: playerId });
       if (this.closed || this.peers.get(playerId) !== entry) { await replacement.close(); return; }
@@ -296,16 +301,19 @@ export class TransportRoom {
         throw new Error(`Replacement transport connection is already ${replacement.state}.`);
       }
       const previous = entry.connection;
+      entry.pendingReconnectAttempt = attempt;
       this.bindConnection(playerId, entry, replacement);
       if (previous !== replacement) void Promise.resolve(previous.close()).catch(error => this.events.emit("error", { playerId, error: toError(error) }));
-      entry.reconnectAttempts = 0;
-      this.events.emit("peerreconnected", { playerId, attempt });
+      if (replacement.state !== "open") entry.pendingReconnectAttempt = attempt;
     } catch (error) {
       const normalized = toError(error);
       this.events.emit("reconnectfailed", { playerId, attempt, error: normalized });
       this.events.emit("error", { playerId, error: normalized });
-      this.scheduleReconnect(playerId, entry);
-    } finally { entry.reconnecting = false; }
+      retry = true;
+    } finally {
+      entry.reconnecting = false;
+      if (retry) this.scheduleReconnect(playerId, entry);
+    }
   }
 
   private assertOpen(): void {
