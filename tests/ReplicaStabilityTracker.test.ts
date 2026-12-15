@@ -63,6 +63,17 @@ describe("ReplicaStabilityTracker", () => {
     expect(() => tracker.heartbeat("replica-a", sessionA)).toThrow("fenced");
   });
 
+  it("removes all installations in one authenticated owner namespace", () => {
+    const tracker = new ReplicaStabilityTracker("game", "room");
+    const ownerPrefix = "a".repeat(32) + ":";
+    tracker.register(ownerPrefix + "phone", sessionA);
+    tracker.register(ownerPrefix + "tablet", sessionB);
+    tracker.register("b".repeat(32) + ":phone", "session-token-replica-c");
+    expect(tracker.unregisterOwner(ownerPrefix)).toBe(2);
+    expect(tracker.exportSnapshot().members.map(member => member.replicaId)).toEqual(["b".repeat(32) + ":phone"]);
+    expect(() => tracker.unregisterOwner("not-a-server-owner-prefix")).toThrow("server-derived");
+  });
+
   it("restores a validated registry snapshot and preserves epoch fencing", () => {
     const source = new ReplicaStabilityTracker("game", "room");
     source.register("replica-a", sessionA);
