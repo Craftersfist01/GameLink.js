@@ -212,9 +212,8 @@ test("authenticated key manifest API publishes, serves and revokes signed public
     headers: { authorization: `Bearer ${token("another-player")}` }
   });
   assert.equal(stolen.status, 409);
-  const revoked = await stolen.json();
-  assert.equal(revoked.manifest.playerId, "another-player");
-  assert.deepEqual(revoked.manifest.revokedKeyIds, []);
+  const stolenBody = await stolen.json();
+  assert.match(stolenBody.error, /not active/i);
 
   const revoke = await fetch(`${httpUrl}/api/me/key-manifest/device-key-1`, {
     method: "DELETE",
