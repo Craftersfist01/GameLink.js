@@ -224,4 +224,38 @@ describe("TransportRoom", () => {
     }
   });
 
+
+  it("removes a peer after the configured reconnect attempts are exhausted", async () => {
+    vi.useFakeTimers();
+    try {
+      const first = new FakeConnection();
+      const connect = vi.fn()
+        .mockResolvedValueOnce(first)
+        .mockRejectedValue(new Error("signaling unavailable"));
+      const transport: PlatformTransportAdapter = { connect };
+      const room = new TransportRoom({
+        gameId: "game", roomId: "room", localPlayerId: "host",
+        transport,
+        reconnect: { enabled: true, maxAttempts: 2, initialDelayMs: 1, maxDelayMs: 1 }
+      });
+      const left = vi.fn();
+      const failures = vi.fn();
+      room.on("peerleave", left);
+      room.on("reconnectfailed", failures);
+      await room.connectPeer("guest");
+      first.setState("failed");
+
+      await vi.advanceTimersByTimeAsync(1);
+      expect(room.peerCount).toBe(1);
+      await vi.advanceTimersByTimeAsync(1);
+
+      expect(connect).toHaveBeenCalledTimes(3);
+      expect(failures).toHaveBeenCalledTimes(2);
+      expect(room.peerCount).toBe(0);
+      expect(left).toHaveBeenCalledWith({ playerId: "guest" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
 });
