@@ -526,6 +526,44 @@ export function createBackendServer({ env = process.env, logger = console } = {}
       return;
     }
 
+    const discoveryUrl = new URL(request.url || "/", "http://localhost");
+    const discoveryMatch = /^\/api\/games\/([^/]+)\/rooms$/.exec(discoveryUrl.pathname);
+    if (request.method === "GET" && discoveryMatch) {
+      let gameId;
+      try { gameId = decodeURIComponent(discoveryMatch[1]); }
+      catch { sendJson(response, 400, { error: "Invalid game ID." }, origin); return; }
+      if (!validRouteId(gameId)) {
+        sendJson(response, 400, { error: "gameId must contain 1 to 128 characters." }, origin); return;
+      }
+      const bearer = /^Bearer (.+)$/.exec(request.headers.authorization || "");
+      if (!bearer) { sendJson(response, 401, { error: "Bearer token required." }, origin); return; }
+      let identity;
+      try { identity = verifyPlayerToken(bearer[1], config.secret); }
+      catch { sendJson(response, 401, { error: "Authentication failed." }, origin); return; }
+      if (cluster?.consumeRateLimit) {
+        try {
+          const allowed = await cluster.consumeRateLimit("room-discovery:" + identity.playerId, 30, 60_000);
+          if (!allowed) { sendJson(response, 429, { error: "Room discovery rate limit exceeded." }, origin); return; }
+        } catch (error) {
+          logger.error?.("[GameLink room discovery rate limit]", error);
+          sendJson(response, 503, { error: "Room discovery is temporarily unavailable." }, origin);
+          return;
+        }
+      }
+      const requestedLimit = Number(discoveryUrl.searchParams.get("limit") ?? 50);
+      if (!Number.isSafeInteger(requestedLimit) || requestedLimit <= 0 || requestedLimit > 50) {
+        sendJson(response, 400, { error: "limit must be an integer from 1 to 50." }, origin); return;
+      }
+      try {
+        const rooms = await hub.listRooms(gameId, requestedLimit);
+        sendJson(response, 200, { rooms }, origin);
+      } catch (error) {
+        logger.error?.("[GameLink room discovery]", error);
+        sendJson(response, 503, { error: "Room discovery is temporarily unavailable." }, origin);
+      }
+      return;
+    }
+
     const match = /^\/api\/games\/([^/]+)\/rooms\/([^/]+)\/(snapshot|operations|events|replicas\/(?:register|unregister|heartbeat|synchronized|acknowledge|stable-vector))$/.exec(request.url || "");
     if (!match) { sendJson(response, 404, { error: "Not found." }); return; }
     let gameId;
@@ -706,6 +744,7 @@ export function createBackendServer({ env = process.env, logger = console } = {}
       const path = (request.url || "/").split("?")[0];
       const route = path === "/health" ? "/health"
         : path === "/metrics" ? "/metrics"
+        : path.startsWith("/api/games/") && path.endsWith("/rooms") ? "/api/games/:gameId/rooms"
         : path.startsWith("/api/games/") ? "/api/games/:gameId/rooms/:roomId/:action"
         : path === "/signaling" ? "/signaling" : "other";
       const key = (request.method || "GET") + "|" + route + "|" + response.statusCode;
