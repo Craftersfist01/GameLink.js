@@ -35,6 +35,25 @@ describe("createBrowserPlatformAdapter", () => {
     );
   });
 
+  it("provides the collection database factory when IndexedDB is available", () => {
+    vi.stubGlobal("window", {});
+    vi.stubGlobal("indexedDB", {});
+
+    const adapter = createBrowserPlatformAdapter({ storage: false });
+
+    expect(adapter.createDatabaseAdapter).toEqual(expect.any(Function));
+    expect(adapter.storage).toBeUndefined();
+  });
+
+  it("can disable the collection database factory independently", () => {
+    vi.stubGlobal("window", {});
+    vi.stubGlobal("indexedDB", {});
+
+    const adapter = createBrowserPlatformAdapter({ database: false, storage: false });
+
+    expect(adapter.createDatabaseAdapter).toBeUndefined();
+  });
+
   it("supports timeout cancellation through the platform clock", async () => {
     vi.stubGlobal("window", {});
     const adapter = createBrowserPlatformAdapter({ storage: false });
