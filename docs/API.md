@@ -119,7 +119,7 @@ The random adapter is used to generate the local player ID. If no adapter is sup
 
 For browser and worker games, GameLink includes a native adapter factory. It uses a monotonic clock, Web Crypto secure randomness, optional IndexedDB-backed namespaced key-value storage and Web Crypto digest/sign/verify operations:
 
-\`\`\`ts
+```ts
 import { GameLink, createBrowserPlatformAdapter } from "@gamelink-js/core";
 
 const platformAdapter = createBrowserPlatformAdapter({
@@ -141,7 +141,7 @@ const preferences = await game.platformAdapter?.storage?.get<{ sound: boolean }>
 
 await game.destroy();
 await game.platformAdapter?.storage?.close();
-\`\`\`
+```
 
 The factory does not start a server. IndexedDB storage is included only when available and not disabled with `storage: false`. Its `clear()` removes only keys belonging to the configured namespace. The GameLink collection database remains a separate API and is still backed by its existing memory/IndexedDB database adapters.
 
