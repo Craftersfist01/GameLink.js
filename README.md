@@ -574,3 +574,6 @@ The SDK now includes `ReplicaStabilityClient` for player-authenticated registrat
 
 
 The repository contains a standalone [plain HTML consumer example](examples/html/README.md). It installs the local package and loads the IIFE bundle directly without a framework or bundler.
+
+
+The `SignedKeyManifestClient` wraps authenticated manifest retrieval, SSE updates, key publication and revocation. Its envelopes must still be verified with a pinned `SignedKeyManifestVerifier`; see [the lifecycle guide](docs/REPLICA-LIFECYCLE.md).
