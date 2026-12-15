@@ -140,9 +140,37 @@ describe("SignedKeyManifestVerifier", () => {
     const persisted = first.exportState();
     const restartedKeyring = await Ed25519FrameKeyring.generate("bob2", "bob2-key");
     const restarted = await SignedKeyManifestVerifier.create(authority.publicKeySpki, restartedKeyring.keyring);
-    restarted.restoreState(persisted);
+    await restarted.restoreState(persisted);
     await expect(restarted.apply(await authority.sign({ ...manifest, sequence: 1 }), now)).rejects.toThrow("rollback");
     await expect(restarted.apply(await authority.sign({ ...manifest, sequence: 3 }), now)).rejects.toThrow("revoked");
+  });
+
+  it("restores active public keys as well as anti-rollback state after restart", async () => {
+    const authority = await SignedKeyManifestAuthority.generate();
+    const alice = await Ed25519FrameKeyring.generate("alice", "key-active");
+    const firstKeyring = await Ed25519FrameKeyring.generate("bob", "bob-key");
+    const first = await SignedKeyManifestVerifier.create(authority.publicKeySpki, firstKeyring.keyring);
+    const now = 1_000_000;
+    const manifest = {
+      version: 1 as const,
+      playerId: "alice",
+      sequence: 7,
+      issuedAt: now - 1000,
+      expiresAt: now + 60_000,
+      keys: [{ keyId: "key-active", publicKeySpki: alice.publicKeySpki }],
+      revokedKeyIds: []
+    };
+    await first.apply(await authority.sign(manifest), now);
+    const persisted = first.exportState();
+    expect(persisted.players.alice.trustedKeys).toEqual(manifest.keys);
+
+    const restartedKeyring = await Ed25519FrameKeyring.generate("bob-2", "bob-2-key");
+    const restarted = await SignedKeyManifestVerifier.create(authority.publicKeySpki, restartedKeyring.keyring);
+    await restarted.restoreState(persisted);
+    expect(await restartedKeyring.keyring.verifyPayload(
+      "alice", "restored-frame", await alice.keyring.signPayload("restored-frame")
+    )).toBe(true);
+    await expect(restarted.apply(await authority.sign(manifest), now)).rejects.toThrow("rollback");
   });
 
   it("does not allow a revoked key ID to be reintroduced", async () => {
