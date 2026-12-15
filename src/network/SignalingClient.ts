@@ -71,8 +71,11 @@ export class SignalingClient {
         throw new TypeError(`${name} must be a non-empty string within its size limit.`);
       }
     }
+    if (options.discoverable !== undefined && typeof options.discoverable !== "boolean") {
+      throw new TypeError("discoverable must be a boolean.");
+    }
     if (options.roomName !== undefined
-      && (options.roomName.trim().length === 0 || options.roomName.trim().length > 80)) {
+      && (typeof options.roomName !== "string" || options.roomName.trim().length === 0 || options.roomName.trim().length > 80)) {
       throw new TypeError("roomName must contain 1 to 80 characters.");
     }
     if (options.connectTimeoutMs !== undefined
@@ -121,7 +124,9 @@ export class SignalingClient {
       try {
         this.socket = createSocket(this.options.url);
       } catch (error) {
-        finish(error instanceof Error ? error : new Error(String(error)));
+        const normalized = error instanceof Error ? error : new Error(String(error));
+        this.events.emit("error", normalized);
+        finish(normalized);
         return;
       }
 
@@ -267,7 +272,10 @@ export class SignalingClient {
     if (message.protocol !== SIGNAL_PROTOCOL || message.version !== SIGNAL_VERSION || typeof message.type !== "string") {
       throw new TypeError("Unsupported signaling server message.");
     }
-    if (message.type === "error") return undefined;
+    if (message.type === "error") {
+      if (typeof message.error !== "string") throw new TypeError("Invalid signaling error response.");
+      return undefined;
+    }
     if (message.gameId !== this.options.gameId || message.roomId !== this.options.roomId) {
       throw new Error("Signaling server message belongs to a different game or room.");
     }
