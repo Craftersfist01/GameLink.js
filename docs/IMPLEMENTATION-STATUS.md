@@ -6,7 +6,7 @@ This document distinguishes implemented SDK/reference-backend capabilities from 
 
 - Per-instance optional module registry with explicit activation, dependency ordering, cycle/duplicate validation, capability requirements, initialization rollback and reverse-order cleanup.
 - Runtime capability snapshot for WebRTC, IndexedDB, WebCrypto, BroadcastChannel, WebSocket, Service Workers and secure contexts; test/platform overrides do not provide polyfills.
-- Platform adapter contracts for clock, secure random bytes, optional key-value storage, peer transport and crypto; GameLink validates and exposes an injected adapter to optional modules, and uses its secure random source for player IDs.
+- Platform adapter contracts for clock, secure random bytes, optional key-value storage, peer transport and crypto; GameLink validates and exposes an injected adapter to optional modules, and uses its secure random source for player IDs. A built-in browser/worker adapter now provides a monotonic clock, Web Crypto randomness and crypto operations, plus optional namespaced IndexedDB key-value storage.
 
 - Browser-local database abstractions with memory and IndexedDB adapters.
 - WebRTC peer connections, reliable/unreliable data channels, bounded ACK/retry handling and a persistent reliable outbox.
