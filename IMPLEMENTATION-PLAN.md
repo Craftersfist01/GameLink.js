@@ -338,7 +338,7 @@ Noch offen:
 
 Aktuell: [~] `Room` verwaltet bereits ausgehandelte PeerConnections lokal auf dem Host. Discovery, Join-Flow und Einladungssystem sind nicht vollständig implementiert.
 
-- [~] Authentifizierte öffentliche Room Discovery im Referenzbackend: Live-Räume können opt-in gelistet werden; vollständiger Lifecycle inkl. Lock/Unlock und SDK-Fassade bleibt offen.
+- [x] Authentifizierte öffentliche Room Discovery im Referenzbackend inkl. typisiertem SDK-Client; vollständiger Lifecycle inkl. Lock/Unlock und Lobby-Fassade bleibt offen.
 - [x] Öffentliche und private Räume unterscheiden; private Räume sind Standard und werden nicht gelistet.
 - [ ] Zufällige, nicht erratbare Room-IDs und kurze Join-Codes mit Ablaufzeit definieren.
 - [ ] Einladungslinks mit Game-/Room-Scope und Ablaufzeit unterstützen.
