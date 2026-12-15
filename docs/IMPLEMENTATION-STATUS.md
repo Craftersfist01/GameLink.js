@@ -55,3 +55,6 @@ This document distinguishes implemented SDK/reference-backend capabilities from 
 ## Validation status
 
 CI is configured to exercise PostgreSQL 16 and Redis 7. A successful CI run is required before merging changes. Passing repository tests does not establish production readiness; deployment-specific integration and real-device testing remain necessary.
+
+
+- `TransportRoom` now owns adapter-backed peer membership, scoped message framing, ready/state/leave events, partial broadcast failures and deterministic cleanup. The application still owns signaling and peer discovery; no server is started by these APIs.
