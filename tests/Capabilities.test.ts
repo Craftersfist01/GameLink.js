@@ -11,6 +11,7 @@ describe("detectCapabilities", () => {
 
     expect(capabilities.runtime).toBe("browser");
     expect(capabilities.secureContext).toBe(true);
+    expect(capabilities.features.secureContext).toBe(true);
     expect(capabilities.features.webRTC).toBe(true);
     expect(capabilities.features.indexedDB).toBe(false);
     expect(Object.isFrozen(capabilities)).toBe(true);
