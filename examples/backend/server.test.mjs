@@ -294,6 +294,19 @@ test("invite-only rooms require the matching unexpired room secret", async t => 
   assert.equal(rejected.type, "error");
   assert.match(rejected.error, /invalid or expired/);
 
+  const changedExpiryGuest = new WebSocket(url, { origin });
+  t.after(() => changedExpiryGuest.close());
+  await new Promise((resolve, reject) => { changedExpiryGuest.once("open", resolve); changedExpiryGuest.once("error", reject); });
+  const changedExpiryResponse = nextMessage(changedExpiryGuest);
+  changedExpiryGuest.send(JSON.stringify({
+    protocol: "gamelink-signaling", version: 1, type: "join",
+    gameId: "invite-game", roomId: "invite-room", token: token("changed-expiry-guest"),
+    inviteOnly: true, roomSecret: secret, inviteExpiresAt: expiresAt + 1_000
+  }));
+  const changedExpiry = await changedExpiryResponse;
+  assert.equal(changedExpiry.type, "error");
+  assert.match(changedExpiry.error, /invalid or expired/);
+
   const guest = new WebSocket(url, { origin });
   t.after(() => guest.close());
   await new Promise((resolve, reject) => { guest.once("open", resolve); guest.once("error", reject); });
