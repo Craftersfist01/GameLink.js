@@ -55,7 +55,9 @@ describe("ReplicaStabilityClient", () => {
   it("coalesces concurrent start calls into one registration", async () => {
     let release!: (response: Response) => void;
     const pending = new Promise<Response>(resolve => { release = resolve; });
-    const fetcher = vi.fn(() => pending);
+    const fetcher = vi.fn((input: RequestInfo | URL) => String(input).endsWith("/register")
+      ? pending
+      : Promise.resolve(json({ accepted: true, removed: true })));
     const client = new ReplicaStabilityClient({
       baseUrl: "https://api.example.test",
       gameId: "game",
