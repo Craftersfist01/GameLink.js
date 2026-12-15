@@ -90,6 +90,19 @@ export type {
   ScoreboardEvents
 } from "./services/GameServices";
 
+export {
+  ROOM_INVITE_KIND,
+  ROOM_INVITE_VERSION,
+  DEFAULT_ROOM_INVITE_TTL_MS,
+  MAX_ROOM_INVITE_TTL_MS,
+  MAX_ROOM_INVITE_BYTES,
+  createRoomInvite,
+  serializeRoomInvite,
+  createRoomInviteUrl,
+  parseRoomInvite,
+  parseRoomInviteUrl
+} from "./network/RoomInvite";
+export type { RoomInvite, CreateRoomInviteOptions, ParseRoomInviteOptions } from "./network/RoomInvite";
 export { SignalingClient } from "./network/SignalingClient";
 export type { SignalingClientOptions, SignalingClientEvents, SignalingJoinResult, SignalingClientSocket } from "./network/SignalingClient";
 export { discoverRooms, RoomDiscoveryError } from "./network/RoomDiscovery";
