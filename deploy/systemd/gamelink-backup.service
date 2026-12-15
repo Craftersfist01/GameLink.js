@@ -8,4 +8,4 @@ Requires=docker.service
 Type=oneshot
 User=root
 EnvironmentFile=/opt/gamelink/.env
-ExecStart=/opt/gamelink/deploy/scripts/backup-postgres-offsite.sh
+ExecStart=/usr/bin/bash /opt/gamelink/deploy/scripts/backup-postgres-offsite.sh
