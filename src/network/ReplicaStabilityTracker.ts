@@ -120,6 +120,15 @@ export class ReplicaStabilityTracker {
     return { epoch: this.epoch, requiresSnapshot: true };
   }
 
+  /** Remove a replica on an authenticated room leave; stale sessions are fenced. */
+  unregister(replicaId: string, sessionId: string): boolean {
+    const member = this.requireMember(replicaId, sessionId);
+    if (this.epoch >= Number.MAX_SAFE_INTEGER) throw new RangeError("Replica membership epoch is exhausted.");
+    this.members.delete(replicaId);
+    this.epoch += 1;
+    return Boolean(member);
+  }
+
   heartbeat(replicaId: string, sessionId: string): number {
     const member = this.requireMember(replicaId, sessionId);
     member.expiresAt = this.now() + this.leaseMs;
