@@ -31,6 +31,10 @@ for i = 1, #members, 2 do
   end
 end
 if #peers >= maxPlayers then return { -2 } end
+if redis.call('HLEN', room) == 0 then
+  redis.call('DEL', KEYS[2])
+  redis.call('SREM', KEYS[3], KEYS[2])
+end
 redis.call('HSET', room, player, server)
 redis.call('EXPIRE', room, 120)
 if redis.call('EXISTS', KEYS[2]) == 0 then
