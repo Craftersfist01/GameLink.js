@@ -139,7 +139,7 @@ describe("SignedKeyManifestVerifier", () => {
     }), now);
     const persisted = first.exportState();
     const restartedKeyring = await Ed25519FrameKeyring.generate("bob2", "bob2-key");
-    const restarted = await SignedKeyManifestVerifier.create(authority.publicKeySpki, restartedKeyring);
+    const restarted = await SignedKeyManifestVerifier.create(authority.publicKeySpki, restartedKeyring.keyring);
     restarted.restoreState(persisted);
     await expect(restarted.apply(await authority.sign({ ...manifest, sequence: 1 }), now)).rejects.toThrow("rollback");
     await expect(restarted.apply(await authority.sign({ ...manifest, sequence: 3 }), now)).rejects.toThrow("revoked");
