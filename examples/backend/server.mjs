@@ -159,12 +159,15 @@ function validRouteId(value) {
   return typeof value === "string" && value.length > 0 && value.length <= 128;
 }
 
+function scopedReplicaPrefix(playerId) {
+  return createHash("sha256").update(playerId).digest("hex").slice(0, 32) + ":";
+}
+
 function scopedReplicaId(playerId, replicaId) {
   if (typeof replicaId !== "string" || !/^[a-zA-Z0-9._-]{1,95}$/.test(replicaId)) {
     throw new TypeError("replicaId must be 1-95 characters using letters, numbers, dot, underscore or hyphen.");
   }
-  const owner = createHash("sha256").update(playerId).digest("hex").slice(0, 32);
-  return owner + ":" + replicaId;
+  return scopedReplicaPrefix(playerId) + replicaId;
 }
 
 export function createBackendServer({ env = process.env, logger = console } = {}) {
@@ -182,6 +185,7 @@ export function createBackendServer({ env = process.env, logger = console } = {}
   const snapshotSubscribers = new Map();
   const keyManifestSubscribers = new Map();
   const localRoomMembers = new Map();
+  const replicaCleanupTasks = new Set();
   let unsubscribeClusterSnapshots;
 
   function roomEventKey(gameId, roomId) {
@@ -284,7 +288,17 @@ export function createBackendServer({ env = process.env, logger = console } = {}
       }
       hub.on("error", event => logger.error?.("[GameLink signaling]", event.error));
       hub.on("join", context => { trackLocalRoomMember(context, true); logger.info?.("[GameLink join]", context.gameId, context.roomId, context.playerId); });
-      hub.on("leave", context => { trackLocalRoomMember(context, false); logger.info?.("[GameLink leave]", context.gameId, context.roomId, context.playerId); });
+      hub.on("leave", context => {
+        trackLocalRoomMember(context, false);
+        logger.info?.("[GameLink leave]", context.gameId, context.roomId, context.playerId);
+        if (replicaStabilityStore) {
+          const task = replicaStabilityStore.unregisterOwner(
+            context.gameId, context.roomId, scopedReplicaPrefix(context.playerId)
+          ).catch(error => logger.error?.("[GameLink replica leave cleanup]", error))
+            .finally(() => replicaCleanupTasks.delete(task));
+          replicaCleanupTasks.add(task);
+        }
+      });
     })();
     try { await initialization; } catch (error) { initialization = undefined; throw error; }
   }
@@ -788,6 +802,7 @@ export function createBackendServer({ env = process.env, logger = console } = {}
       await new Promise(resolveClose => wss.close(() => resolveClose()));
       if (server.listening) await new Promise((resolveClose, reject) =>
         server.close(error => error ? reject(error) : resolveClose()));
+      await Promise.all([...replicaCleanupTasks]);
       if (keyManifestStore) await keyManifestStore.close();
       if (replicaStabilityStore) await replicaStabilityStore.close();
       if (roomStore) await roomStore.close();
