@@ -50,7 +50,7 @@ For a public-facing deployment with automatic HTTPS via Caddy and an optional co
 Set matching `GAMELINK_MANIFEST_PRIVATE_KEY` and `GAMELINK_MANIFEST_PUBLIC_KEY` values in the backend secret environment to enable the PostgreSQL-backed manifest service. Values are base64url-encoded DER: PKCS#8 private key and SPKI public key. The server verifies that the pair matches during startup. Keep the private key in a secret manager and provide it only to trusted backend instances.
 
 Authenticated endpoints:
-- `POST /api/me/key-manifest` publishes a player's public key using JSON `{ "keyId": "...", "publicKeySpki": "..." }`.
+- `POST /api/me/key-manifest` publishes a player's public key using JSON `{ "keyId": "...", "publicKeySpki": "...", "proof": "..." }`. The `proof` is an Ed25519 signature by that key over `GameLink-Key-Registration\\n{playerId}\\n{keyId}\\n{publicKeySpki}`.
 - `DELETE /api/me/key-manifest/:keyId` revokes one of that player's active keys.
 - `GET /api/players/:playerId/key-manifest` returns the signed manifest.
 - `GET /api/players/:playerId/key-manifest/events` streams updates; Redis Pub/Sub distributes updates across instances when configured.
