@@ -50,6 +50,7 @@ describe("WebRTC platform transport adapter", () => {
     const connector = vi.fn(async () => peerAsConnection(peer));
     const adapter = createWebRTCTransportAdapter(connector, { readyTimeoutMs: 100 });
     const connecting = adapter.connect({ peerId: "remote-player" });
+    await Promise.resolve();
 
     expect(connector).toHaveBeenCalledWith({ peerId: "remote-player" });
     peer.open();
