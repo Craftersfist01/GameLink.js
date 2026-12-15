@@ -22,7 +22,12 @@ export interface SignedKeyManifestEnvelope {
 
 export interface SignedKeyManifestVerifierState {
   version: 1;
-  players: Record<string, { sequence: number; revokedKeyIds: string[] }>;
+  players: Record<string, {
+    sequence: number;
+    revokedKeyIds: string[];
+    /** Active public keys are required to restore verification after a restart. */
+    trustedKeys?: SignedKeyManifestEntry[];
+  }>;
 }
 
 function toBase64Url(bytes: Uint8Array): string {
@@ -141,6 +146,8 @@ export class SignedKeyManifestAuthority {
 export class SignedKeyManifestVerifier {
   private readonly lastSequence = new Map<string, number>();
   private readonly revokedByPlayer = new Map<string, Set<string>>();
+  private readonly trustedKeysByPlayer = new Map<string, SignedKeyManifestEntry[]>();
+  private readonly legacyRehydrationSequence = new Map<string, number>();
   private applyTail: Promise<void> = Promise.resolve();
   private constructor(private readonly authorityKey: CryptoKey, private readonly keyring: Ed25519FrameKeyring) {}
 
@@ -158,22 +165,33 @@ export class SignedKeyManifestVerifier {
     for (const [playerId, sequence] of this.lastSequence) {
       players[playerId] = {
         sequence,
-        revokedKeyIds: [...(this.revokedByPlayer.get(playerId) ?? new Set<string>())].sort()
+        revokedKeyIds: [...(this.revokedByPlayer.get(playerId) ?? new Set<string>())].sort(),
+        trustedKeys: (this.trustedKeysByPlayer.get(playerId) ?? []).map(entry => ({ ...entry }))
       };
     }
     return { version: 1, players };
   }
 
-  /** Restore trusted manifest history before accepting new manifests after restart. */
-  restoreState(state: SignedKeyManifestVerifierState): void {
+  /**
+   * Restore trusted manifest history before accepting new manifests after restart.
+   * Active public keys are restored as well as anti-rollback and revocation state.
+   */
+  async restoreState(state: SignedKeyManifestVerifierState): Promise<void> {
     if (!state || state.version !== 1 || !state.players || typeof state.players !== "object" || Array.isArray(state.players)) {
       throw new TypeError("Invalid key manifest verifier state.");
     }
-    const nextSequences = new Map<string, number>();
-    const nextRevoked = new Map<string, Set<string>>();
+    const restored: Array<{
+      playerId: string;
+      sequence: number;
+      revoked: Set<string>;
+      trustedKeys: SignedKeyManifestEntry[];
+      legacy: boolean;
+    }> = [];
     for (const [playerId, record] of Object.entries(state.players)) {
-      if (!playerId || playerId.length > 128 || !record || !Number.isSafeInteger(record.sequence) || record.sequence < 0
-        || !Array.isArray(record.revokedKeyIds)) throw new TypeError("Invalid key manifest verifier player state.");
+      if (!playerId || playerId.length > 128 || !record || !Number.isSafeInteger(record.sequence)
+        || record.sequence < 0 || !Array.isArray(record.revokedKeyIds)) {
+        throw new TypeError("Invalid key manifest verifier player state.");
+      }
       const revoked = new Set<string>();
       for (const keyId of record.revokedKeyIds) {
         if (typeof keyId !== "string" || !/^[a-zA-Z0-9._-]{1,64}$/.test(keyId) || revoked.has(keyId)) {
@@ -181,16 +199,46 @@ export class SignedKeyManifestVerifier {
         }
         revoked.add(keyId);
       }
-      nextSequences.set(playerId, record.sequence);
-      nextRevoked.set(playerId, revoked);
+      const legacy = record.trustedKeys === undefined;
+      const trustedKeys = record.trustedKeys ?? [];
+      if (!Array.isArray(trustedKeys) || trustedKeys.length > 4) {
+        throw new TypeError("Invalid trusted key set in verifier state.");
+      }
+      const keyIds = new Set<string>();
+      for (const entry of trustedKeys) {
+        if (!entry || typeof entry.keyId !== "string" || !/^[a-zA-Z0-9._-]{1,64}$/.test(entry.keyId)
+          || typeof entry.publicKeySpki !== "string" || !/^[a-zA-Z0-9_-]+$/.test(entry.publicKeySpki)
+          || keyIds.has(entry.keyId) || revoked.has(entry.keyId)) {
+          throw new TypeError("Invalid or revoked trusted key in verifier state.");
+        }
+        keyIds.add(entry.keyId);
+      }
+      restored.push({
+        playerId,
+        sequence: record.sequence,
+        revoked,
+        trustedKeys: trustedKeys.map(entry => ({ ...entry })),
+        legacy
+      });
     }
-    for (const [playerId, revoked] of nextRevoked) {
-      for (const keyId of revoked) this.keyring.revokeKey(playerId, keyId);
+
+    // Import each player's complete key set before committing verifier history.
+    for (const player of restored) {
+      await this.keyring.replaceTrustedPublicKeys(player.playerId, player.trustedKeys);
+      for (const keyId of player.revoked) this.keyring.revokeKey(player.playerId, keyId);
     }
     this.lastSequence.clear();
     this.revokedByPlayer.clear();
-    for (const [playerId, sequence] of nextSequences) this.lastSequence.set(playerId, sequence);
-    for (const [playerId, revoked] of nextRevoked) this.revokedByPlayer.set(playerId, revoked);
+    this.trustedKeysByPlayer.clear();
+    this.legacyRehydrationSequence.clear();
+    for (const player of restored) {
+      this.lastSequence.set(player.playerId, player.sequence);
+      this.revokedByPlayer.set(player.playerId, player.revoked);
+      this.trustedKeysByPlayer.set(player.playerId, player.trustedKeys);
+      // Version-1 states created before active keys were persisted can accept the
+      // current signed manifest once to rehydrate keys without resetting sequence.
+      if (player.legacy) this.legacyRehydrationSequence.set(player.playerId, player.sequence);
+    }
   }
 
   async apply(envelope: SignedKeyManifestEnvelope, now = Date.now()): Promise<void> {
@@ -206,7 +254,10 @@ export class SignedKeyManifestVerifier {
     if (!Number.isSafeInteger(now) || now < 0) throw new TypeError("now must be a non-negative safe integer.");
     if (manifest.issuedAt > now + 60_000 || manifest.expiresAt <= now) throw new Error("Key manifest is not currently valid.");
     const previous = this.lastSequence.get(manifest.playerId) ?? -1;
-    if (manifest.sequence <= previous) throw new Error("Key manifest replay or rollback detected.");
+    const legacyRehydration = this.legacyRehydrationSequence.get(manifest.playerId);
+    if (manifest.sequence <= previous && !(legacyRehydration === manifest.sequence)) {
+      throw new Error("Key manifest replay or rollback detected.");
+    }
     const revoked = this.revokedByPlayer.get(manifest.playerId) ?? new Set<string>();
     for (const entry of manifest.keys) {
       if (revoked.has(entry.keyId)) throw new Error("A revoked key ID cannot be trusted again.");
@@ -232,6 +283,8 @@ export class SignedKeyManifestVerifier {
       revoked.add(keyId);
     }
     this.revokedByPlayer.set(manifest.playerId, revoked);
+    this.trustedKeysByPlayer.set(manifest.playerId, manifest.keys.map(entry => ({ ...entry })));
+    this.legacyRehydrationSequence.delete(manifest.playerId);
     this.lastSequence.set(manifest.playerId, manifest.sequence);
   }
 }
