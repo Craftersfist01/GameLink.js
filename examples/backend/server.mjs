@@ -8,6 +8,7 @@ import { WebSocketServer, WebSocket } from "ws";
 import { createRedisSignalingCluster } from "./redis-cluster.mjs";
 import { createPostgresRoomStore } from "./postgres-store.mjs";
 import { createPostgresReplicaStabilityStore } from "./replica-stability-store.mjs";
+import { createPostgresKeyManifestStore } from "./key-manifest-store.mjs";
 
 function positiveInteger(value, fallback, name) {
   const parsed = value === undefined || value === "" ? fallback : Number(value);
@@ -32,6 +33,10 @@ function readConfig(env) {
   const turnUrls = (env.TURN_URLS ?? "").split(",").map(value => value.trim()).filter(Boolean);
   const turnSecret = env.TURN_SHARED_SECRET ?? "";
   const replicaRegistrySecret = env.REPLICA_REGISTRY_SECRET ?? "";
+  const manifestPrivateKeyPkcs8 = env.GAMELINK_MANIFEST_PRIVATE_KEY ?? "";
+  const manifestPublicKeySpki = env.GAMELINK_MANIFEST_PUBLIC_KEY ?? "";
+  if (Boolean(manifestPrivateKeyPkcs8) !== Boolean(manifestPublicKeySpki)) throw new Error("GAMELINK_MANIFEST_PRIVATE_KEY and GAMELINK_MANIFEST_PUBLIC_KEY must be configured together.");
+  if ((manifestPrivateKeyPkcs8 || manifestPublicKeySpki) && !env.DATABASE_URL) throw new Error("DATABASE_URL is required when signed key manifests are enabled.");
   const metricsEnabled = env.METRICS_ENABLED === "true";
   const metricsToken = env.METRICS_TOKEN ?? "";
   if (metricsEnabled && Buffer.byteLength(metricsToken, "utf8") < 32) {
@@ -57,7 +62,7 @@ function readConfig(env) {
     messageRateWindowMs: positiveInteger(env.MESSAGE_RATE_WINDOW_MS, 10_000, "MESSAGE_RATE_WINDOW_MS"),
     heartbeatIntervalMs: positiveInteger(env.HEARTBEAT_INTERVAL_MS, 30_000, "HEARTBEAT_INTERVAL_MS"),
     turnUrls, turnSecret, turnTtlSeconds: positiveInteger(env.TURN_TTL_SECONDS, 600, "TURN_TTL_SECONDS"),
-    replicaRegistrySecret,
+    replicaRegistrySecret, manifestPrivateKeyPkcs8, manifestPublicKeySpki,
     metricsEnabled, metricsToken,
     redisUrl: env.REDIS_URL ?? "",
     databaseUrl: env.DATABASE_URL ?? "",
@@ -170,6 +175,7 @@ export function createBackendServer({ env = process.env, logger = console } = {}
   let cluster;
   let roomStore;
   let replicaStabilityStore;
+  let keyManifestStore;
   let hub;
   let rulesPromise;
   let initialization;
@@ -211,6 +217,12 @@ export function createBackendServer({ env = process.env, logger = console } = {}
         await roomStore.ensureSchema();
         replicaStabilityStore = createPostgresReplicaStabilityStore(config.databaseUrl, { ssl: config.databaseSsl });
         await replicaStabilityStore.ensureSchema();
+        if (config.manifestPrivateKeyPkcs8) {
+          keyManifestStore = createPostgresKeyManifestStore(config.databaseUrl, {
+            privateKeyPkcs8: config.manifestPrivateKeyPkcs8, publicKeySpki: config.manifestPublicKeySpki, ssl: config.databaseSsl
+          });
+          await keyManifestStore.ensureSchema();
+        }
       }
       hub = new SignalingHub({
         authenticate: token => verifyPlayerToken(token, config.secret),
@@ -289,7 +301,7 @@ export function createBackendServer({ env = process.env, logger = console } = {}
     if (request.method === "OPTIONS" && request.url?.startsWith("/api/")) {
       response.writeHead(204, {
         "access-control-allow-origin": origin || "",
-        "access-control-allow-methods": "GET, POST, OPTIONS",
+        "access-control-allow-methods": "GET, POST, DELETE, OPTIONS",
         "access-control-allow-headers": "Authorization, Content-Type",
         "access-control-max-age": "600",
         vary: "Origin"
@@ -361,6 +373,49 @@ export function createBackendServer({ env = process.env, logger = console } = {}
         database: roomStore ? "connected" : "not-configured",
         replicaStability: !replicaStabilityStore ? "not-configured" : config.replicaRegistrySecret ? "enabled" : "service-key-required"
       });
+      return;
+    }
+
+    const publicManifestMatch = /^\\/api\\/players\\/([^/]+)\\/key-manifest$/.exec(request.url || "");
+    const ownManifestMatch = /^\\/api\\/me\\/key-manifest(?:\\/([^/]+))?$/.exec(request.url || "");
+    if (publicManifestMatch || ownManifestMatch) {
+      const bearer = /^Bearer (.+)$/.exec(request.headers.authorization || "");
+      if (!bearer) { sendJson(response, 401, { error: "Bearer token required." }, origin); return; }
+      let identity;
+      try { identity = verifyPlayerToken(bearer[1], config.secret); }
+      catch { sendJson(response, 401, { error: "Authentication failed." }, origin); return; }
+      if (!keyManifestStore) {
+        sendJson(response, 503, { error: "Signed key manifest service is not configured." }, origin);
+        return;
+      }
+      try {
+        if (publicManifestMatch && request.method === "GET") {
+          const playerId = decodeURIComponent(publicManifestMatch[1]);
+          if (!validRouteId(playerId)) { sendJson(response, 400, { error: "Invalid player ID." }, origin); return; }
+          const envelope = await keyManifestStore.get(playerId);
+          if (!envelope) { sendJson(response, 404, { error: "No key manifest exists for this player." }, origin); return; }
+          sendJson(response, 200, envelope, origin);
+          return;
+        }
+        if (ownManifestMatch && !ownManifestMatch[1] && request.method === "POST") {
+          const body = await readJsonBody(request, config.maxApiBodyBytes);
+          const envelope = await keyManifestStore.publish(identity.playerId, body.keyId, body.publicKeySpki);
+          sendJson(response, 200, envelope, origin);
+          return;
+        }
+        if (ownManifestMatch && ownManifestMatch[1] && request.method === "DELETE") {
+          const keyId = decodeURIComponent(ownManifestMatch[1]);
+          const envelope = await keyManifestStore.revoke(identity.playerId, keyId);
+          sendJson(response, 200, envelope, origin);
+          return;
+        }
+        sendJson(response, 405, { error: "Method not allowed." }, origin);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        const status = error instanceof TypeError || error instanceof RangeError ? 400
+          : /not active|cannot be rebound|revoked key ID/i.test(message) ? 409 : 500;
+        sendJson(response, status, { error: status >= 500 ? "Internal server error." : message }, origin);
+      }
       return;
     }
 
@@ -625,6 +680,7 @@ export function createBackendServer({ env = process.env, logger = console } = {}
       await new Promise(resolveClose => wss.close(() => resolveClose()));
       if (server.listening) await new Promise((resolveClose, reject) =>
         server.close(error => error ? reject(error) : resolveClose()));
+      if (keyManifestStore) await keyManifestStore.close();
       if (replicaStabilityStore) await replicaStabilityStore.close();
       if (roomStore) await roomStore.close();
       else if (cluster) await cluster.close();
