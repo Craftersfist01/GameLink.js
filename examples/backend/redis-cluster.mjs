@@ -40,7 +40,7 @@ redis.call('EXPIRE', room, 120)
 if redis.call('EXISTS', KEYS[2]) == 0 then
   redis.call('HSET', KEYS[2], 'gameId', gameId, 'roomId', roomId,
     'discoverable', discoverable, 'maxPlayers', maxPlayers, 'name', roomName)
-  redis.call('SADD', KEYS[3], KEYS[2])
+  if discoverable == '1' then redis.call('SADD', KEYS[3], KEYS[2]) end
 end
 redis.call('EXPIRE', KEYS[2], 120)
 return peers
