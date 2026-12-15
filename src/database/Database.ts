@@ -10,8 +10,11 @@ export class Database {
     const name = options.name ?? "gamelink";
     const adapter = options.adapter ?? (typeof indexedDB === "undefined" ? "memory" : "indexeddb");
     if (adapter === "memory") return new Database(new MemoryAdapter());
-    if (adapter !== "indexeddb") throw new TypeError(`Unsupported database adapter: ${String(adapter)}`);
-    return new Database(await IndexedDBAdapter.open(name, options.version ?? 2, options));
+    if (adapter === "indexeddb") {
+      return new Database(await IndexedDBAdapter.open(name, options.version ?? 2, options));
+    }
+    if (typeof adapter === "object" && adapter !== null) return new Database(adapter);
+    throw new TypeError(`Unsupported database adapter: ${String(adapter)}`);
   }
 
   collection<T = unknown>(name: string): Collection<T> {

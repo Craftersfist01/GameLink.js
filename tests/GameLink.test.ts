@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { GameLink } from "../src/GameLink";
+import { MemoryAdapter } from "../src/database/MemoryAdapter";
 
 describe("GameLink", () => {
   it("initializes, emits ready and closes cleanly", async () => {
@@ -153,6 +154,85 @@ describe("GameLink", () => {
     expect(game.capabilities).toBe(capabilities);
     await game.init();
     expect(receivedPlatform).toBe(platformAdapter);
+    await game.destroy();
+  });
+
+  it("uses the platform database factory when no database adapter is explicitly selected", async () => {
+    const capabilities = {
+      runtime: "browser" as const,
+      secureContext: true,
+      features: {
+        webRTC: false,
+        indexedDB: true,
+        webCrypto: true,
+        broadcastChannel: false,
+        webSocket: false,
+        serviceWorker: false,
+        secureContext: true
+      }
+    };
+    const databaseAdapter = new MemoryAdapter();
+    const createDatabaseAdapter = vi.fn(async () => databaseAdapter);
+    const platformAdapter = {
+      id: "test-browser",
+      runtime: "browser" as const,
+      capabilities,
+      clock: {
+        now: () => 10,
+        setTimeout: () => 1,
+        clearTimeout: () => undefined
+      },
+      random: { bytes: (length: number) => new Uint8Array(length) },
+      createDatabaseAdapter
+    };
+    const game = new GameLink({
+      gameId: "platform-database-game",
+      platformAdapter
+    });
+
+    await game.init();
+    expect(createDatabaseAdapter).toHaveBeenCalledWith({
+      name: "gamelink:platform-database-game"
+    });
+    await game.db.collection("settings").set("volume", 0.6);
+    expect(await game.db.collection("settings").get("volume")).toBe(0.6);
+    await game.destroy();
+  });
+
+  it("keeps an explicitly selected memory database over the platform database factory", async () => {
+    const capabilities = {
+      runtime: "browser" as const,
+      secureContext: true,
+      features: {
+        webRTC: false,
+        indexedDB: true,
+        webCrypto: true,
+        broadcastChannel: false,
+        webSocket: false,
+        serviceWorker: false,
+        secureContext: true
+      }
+    };
+    const createDatabaseAdapter = vi.fn(async () => new MemoryAdapter());
+    const game = new GameLink({
+      gameId: "explicit-memory-game",
+      database: { adapter: "memory" },
+      platformAdapter: {
+        id: "test-browser",
+        runtime: "browser",
+        capabilities,
+        clock: {
+          now: () => 10,
+          setTimeout: () => 1,
+          clearTimeout: () => undefined
+        },
+        random: { bytes: (length: number) => new Uint8Array(length) },
+        createDatabaseAdapter
+      }
+    });
+
+    await game.init();
+    expect(createDatabaseAdapter).not.toHaveBeenCalled();
     await game.destroy();
   });
 
