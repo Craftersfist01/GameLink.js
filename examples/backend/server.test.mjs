@@ -140,13 +140,6 @@ test("authenticated key manifest API publishes, serves and revokes signed public
   t.after(() => app.close());
   const frameKey = generateKeyPairSync("ed25519");
   const publicKeySpki = frameKey.publicKey.export({ format: "der", type: "spki" }).toString("base64url");
-  const proofFor = (keyId, publicKey) => signChallenge(
-    null,
-    Buffer.from("GameLink-Key-Registration\\n" + playerId + "\\n" + keyId + "\\n" + publicKeySpkiFor(keyId, publicKey)),
-    publicKey.privateKey
-  ).toString("base64url");
-  const publicKeySpkiFor = (_keyId, publicKey) =>
-    publicKey.publicKey.export({ format: "der", type: "spki" }).toString("base64url");
   const badProof = await fetch(`${httpUrl}/api/me/key-manifest`, {
     method: "POST",
     headers: { authorization: `Bearer ${token(playerId)}`, "content-type": "application/json" },
