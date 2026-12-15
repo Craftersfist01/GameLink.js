@@ -115,7 +115,39 @@ The adapter is validated when GameLink is constructed. Its runtime must match th
 
 The random adapter is used to generate the local player ID. If no adapter is supplied, GameLink uses Web Crypto when available. It does not fall back to Math.random for identity generation.
 
-These interfaces are contracts, not complete platform implementations. Existing IndexedDB and WebRTC classes are not yet fully routed through the injected storage and transport interfaces. A custom adapter must not be assumed to replace those implementations until the relevant module is explicitly migrated and covered by conformance tests. In particular, transport reliability semantics and crypto key formats must remain consistent across adapters.
+### Built-in browser adapter
+
+For browser and worker games, GameLink includes a native adapter factory. It uses a monotonic clock, Web Crypto secure randomness, optional IndexedDB-backed namespaced key-value storage and Web Crypto digest/sign/verify operations:
+
+\`\`\`ts
+import { GameLink, createBrowserPlatformAdapter } from "@gamelink-js/core";
+
+const platformAdapter = createBrowserPlatformAdapter({
+  storageDatabaseName: "my-game-platform",
+  storageNamespace: "my-game"
+});
+
+const game = new GameLink({
+  gameId: "my-game",
+  platformAdapter,
+  database: { adapter: "indexeddb" }
+});
+
+await game.init();
+
+// Optional modules can use the adapter's namespaced key-value storage.
+await game.platformAdapter?.storage?.set("preferences", { sound: true });
+const preferences = await game.platformAdapter?.storage?.get<{ sound: boolean }>("preferences");
+
+await game.destroy();
+await game.platformAdapter?.storage?.close();
+\`\`\`
+
+The factory does not start a server. IndexedDB storage is included only when available and not disabled with `storage: false`. Its `clear()` removes only keys belonging to the configured namespace. The GameLink collection database remains a separate API and is still backed by its existing memory/IndexedDB database adapters.
+
+The built-in browser adapter does not yet provide a peer transport adapter. WebRTC offer/answer signaling is a separate concern and must be supplied by the application; the current `PeerConnection` remains the supported WebRTC implementation.
+
+These interfaces are contracts, not a complete platform migration. Existing IndexedDB and WebRTC classes are not yet fully routed through the injected storage and transport interfaces. A custom adapter must not be assumed to replace those implementations until the relevant module is explicitly migrated and covered by conformance tests. In particular, transport reliability semantics and crypto key formats must remain consistent across adapters.
 
 ## Local database
 
