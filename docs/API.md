@@ -795,3 +795,52 @@ const rooms = await discoverRooms({
 `GET /api/games/:gameId/rooms` requires a valid bearer player token. It returns `rooms` with `gameId`, `roomId`, `playerCount`, `maxPlayers` and an optional `name`; `limit` is 1–50 (default 50). The first player to create a room determines whether it is discoverable and its display name. Later joiners cannot change that setting. Private rooms are omitted. Discovery returns only currently live rooms and is backed by the local hub or the optional Redis directory across backend instances. The Redis directory removes stale members whose server lease has expired.
 
 This directory is not matchmaking, authorization to enter a room, or a reservation. The normal authenticated join still enforces room capacity and player uniqueness. Applications should treat the list as a changing snapshot and handle a room becoming full or disappearing between discovery and join. Without the optional signaling backend, no global discovery service is started; local QR/link pairing remains available.
+
+
+## Optional WebSocket signaling client
+
+The optional `SignalingClient` connects to the reference backend, authenticates the player token, joins a game room and relays WebRTC offer/answer descriptions. It does not create `PeerConnection` instances or define the game's identity/authority rules.
+
+```ts
+import { SignalingClient, PeerConnection } from "@gamelink-js/core";
+
+const signaling = new SignalingClient({
+  url: "wss://backend.example/signaling",
+  gameId: "my-game",
+  roomId: "room-123",
+  token: playerToken,
+  discoverable: true,
+  roomName: "Friday co-op"
+});
+
+let joined: Awaited<ReturnType<typeof signaling.connect>> | undefined;
+
+signaling.on("peer-joined", async ({ playerId }) => {
+  if (!joined) return;
+  const peer = new PeerConnection({
+    gameId: "my-game",
+    roomId: "room-123",
+    playerId: joined.playerId,
+    iceServers: joined.iceServers
+  });
+  const offer = await peer.createOffer();
+  signaling.sendOffer(playerId, offer);
+});
+
+signaling.on("offer", async ({ fromPlayerId, signal }) => {
+  if (!joined) return;
+  const peer = new PeerConnection({
+    gameId: "my-game",
+    roomId: "room-123",
+    playerId: joined.playerId,
+    iceServers: joined.iceServers
+  });
+  const answer = await peer.acceptOffer(signal);
+  signaling.sendAnswer(fromPlayerId, answer);
+});
+
+joined = await signaling.connect();
+console.log(joined.playerId, joined.peers);
+```
+
+The client also exposes `peer-left`, `answer`, `ice`, `error` and `close` events, plus `sendIceCandidate()`, `leave()` and `close()`. The current `PeerConnection` implementation gathers ICE candidates before returning an offer/answer (non-trickle mode), so separate ICE relay is only needed by applications implementing their own trickle-ICE flow. The backend remains optional: without it, applications can use the QR/link and copy/paste pairing helpers with their own signaling exchange.
