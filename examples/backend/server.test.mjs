@@ -375,6 +375,18 @@ test("replica stability API binds leases to the authenticated player and persist
   });
   assert.deepEqual((await afterStaleAck.json()).stableVector, { "actor-a": 4 });
 
+  const leave = await fetch(`${base}/unregister`, {
+    method: "POST",
+    headers: auth("replica-owner"),
+    body: JSON.stringify({ replicaId: "device-a", sessionId: registration.sessionId })
+  });
+  assert.equal(leave.status, 200);
+  assert.deepEqual(await leave.json(), { accepted: true, removed: true });
+  const afterLeave = await fetch(`${base}/stable-vector`, {
+    headers: { authorization: `Bearer ${token("replica-owner")}`, "x-gamelink-replica-registry-key": registrySecret }
+  });
+  assert.deepEqual((await afterLeave.json()).stableVector, {});
+
   const otherOwner = await fetch(`${base}/register`, {
     method: "POST",
     headers: auth("different-player"),
