@@ -113,3 +113,6 @@ export type {
   AuthoritativeRoomEvents,
   AuthoritativeApplyResult
 } from "./server/AuthoritativeRoom";
+
+export { createBrowserPlatformAdapter } from "./platform/BrowserPlatformAdapter";
+export type { BrowserPlatformAdapterOptions } from "./platform/BrowserPlatformAdapter";
