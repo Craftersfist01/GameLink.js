@@ -586,3 +586,8 @@ The `SignedKeyManifestClient` wraps authenticated manifest retrieval, SSE update
 ### Platform transport integration
 
 The optional `createWebRTCTransportAdapter(connectPeer)` bridge exposes an already-negotiated GameLink `PeerConnection` through the platform transport contract. Your application still supplies signaling (QR/manual exchange or your own signaling service); the bridge does not start a server. It waits for both data channels and maps byte messages, delivery mode, sender identity and connection lifecycle. See [the transport API guide](docs/API.md#webrtc-platform-transport-bridge).
+
+
+### Transport-backed room lifecycle
+
+The optional `TransportRoom` manages peer membership and room-scoped messages through a `PlatformTransportAdapter`. Pair it with `createWebRTCTransportAdapter()` to reuse your application's negotiated peers. Signaling and discovery remain application-owned; no persistent GameLink server is required. See [the transport room API](docs/API.md#transport-backed-rooms).
