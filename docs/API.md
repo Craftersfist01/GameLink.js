@@ -18,6 +18,64 @@ await game.destroy();
 
 Concurrent calls to `init()` share one initialization. A destroyed instance cannot be initialized again. The `ready`, `error` and `destroyed` events are available through `game.on()`.
 
+## Optional modules and runtime capabilities
+
+GameLink exposes a per-instance module registry. Modules are registered before initialization and are only initialized when their IDs are explicitly enabled. Dependencies are resolved automatically and initialized before the requesting module.
+
+```ts
+import { GameLink } from "@gamelink-js/core";
+
+const game = new GameLink({
+  gameId: "my-game",
+  enabledModules: ["lobby"],
+  moduleDefinitions: [
+    {
+      id: "storage-helper",
+      initialize: async ({ db }) => {
+        await db.set("module-state", "ready", true);
+        return () => {
+          // Release listeners, timers and other resources here.
+        };
+      }
+    },
+    {
+      id: "lobby",
+      dependencies: ["storage-helper"],
+      requires: ["webRTC"],
+      initialize: ({ game, capabilities }) => {
+        console.log(game.gameId, capabilities.features.webRTC);
+      }
+    }
+  ]
+});
+
+console.log(game.capabilities.runtime);
+console.log(game.capabilities.features.indexedDB);
+await game.init();
+await game.destroy();
+```
+
+A module has a stable ID, optional dependencies, optional required runtime capabilities, and an asynchronous initialize(context) function. Initialization may return a cleanup function or an object with a destroy() method. Cleanup runs in reverse dependency order. If a module fails to initialize, previously initialized modules are rolled back and the GameLink database is closed.
+
+Modules can also be registered manually before init():
+
+```ts
+game.modules.register({
+  id: "my-feature",
+  initialize: ({ db }) => {
+    // Set up the feature.
+    return () => {
+      // Clean up the feature.
+    };
+  }
+});
+game.modules.enable(["my-feature"]);
+```
+
+The registry rejects duplicate IDs, unknown dependencies, dependency cycles and unavailable required capabilities with a ModuleRegistryError carrying a stable code. Unrequested modules are not initialized. This controls runtime activation; it does not by itself guarantee that optional module code is removed from a bundle.
+
+game.capabilities is an immutable snapshot detected at construction time. It reports the runtime kind and support for WebRTC, IndexedDB, WebCrypto, BroadcastChannel, WebSocket, Service Workers and secure contexts. Capability overrides are intended for tests and platform adapters; they do not polyfill missing browser APIs.
+
 ## Local database
 
 ```ts
