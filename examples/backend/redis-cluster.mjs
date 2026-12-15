@@ -95,6 +95,17 @@ export async function createRedisSignalingCluster(url, { serverId = randomUUID()
       joinedRooms.set(key, members);
       return result.map(String);
     },
+    async isMember(context, playerId) {
+      if (closed) throw new Error("Redis signaling cluster is closed.");
+      const key = roomKey(context.gameId, context.roomId);
+      const owner = await publisher.hGet(key, playerId);
+      if (!owner) return false;
+      if (await publisher.exists(SERVER_PREFIX + owner) === 0) {
+        await publisher.hDel(key, playerId);
+        return false;
+      }
+      return true;
+    },
     async leave(context) {
       if (closed) return;
       const key = roomKey(context.gameId, context.roomId);
