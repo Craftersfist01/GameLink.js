@@ -13,6 +13,7 @@ GameLink.js provides a consistent foundation for local persistence, browser-game
 - Optional per-instance module registry with dependency resolution, capability checks and deterministic cleanup.
 - Runtime capability detection for WebRTC, IndexedDB, WebCrypto and other browser APIs.
 - Platform-neutral contracts for clock, secure randomness, optional storage, peer transport and cryptography; custom adapters can be injected into GameLink.
+- Built-in browser/worker adapter with monotonic clock, Web Crypto, namespaced IndexedDB key-value storage and automatic integration with the existing GameLink collection database (`createBrowserPlatformAdapter`).
 - Memory and IndexedDB storage adapters.
 - Typed collection API: `get`, `set`, `delete`, `getAll`, `clear` and configured index lookups.
 - Multi-collection atomic transactions in IndexedDB and the memory adapter.
