@@ -101,7 +101,7 @@ export class ReplicaStabilityClient {
     const value = await this.request("register", "POST", { replicaId: this.options.replicaId });
     if (!isRecord(value) || value.replicaId !== this.options.replicaId
       || typeof value.sessionId !== "string" || value.sessionId.length < 16
-      || !Number.isSafeInteger(value.epoch) || value.requiresSnapshot !== true) {
+      || typeof value.epoch !== "number" || !Number.isSafeInteger(value.epoch) || value.requiresSnapshot !== true) {
       throw new TypeError("Replica registry returned an invalid registration.");
     }
     this.registration = {
