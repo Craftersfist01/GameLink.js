@@ -294,7 +294,8 @@ await game.destroy();
 - [ ] Direkte Zugriffe auf `indexedDB`, `RTCPeerConnection`, `WebCrypto`, `window` und `document` aus plattformneutralen Modulen entfernen.
 - [x] Erste Browser-/Workeradapter-Implementierung für Clock, sichere Zufallsbytes, WebCrypto und optionales namespaced IndexedDB-Key-Value-Storage bereitstellen.
 - [x] Memory-Storage als Referenzadapter behalten.
-- [~] Browser-Key-Value-Storage an den Storage-Vertrag anbinden; bestehende Collection-Datenbank bleibt vorerst separat und muss noch migriert werden.
+- [x] Browser-IndexedDB über den vorhandenen IndexedDBAdapter an die GameLink-Collection-Datenbank anbinden; Transaktionen, Indizes und Migrationen bleiben erhalten.
+- [~] Namespaced Browser-Key-Value-Storage und Collection-Storage durch gemeinsame Conformance-Tests absichern.
 - [~] Basisvalidierung und Vertragstests für PlatformAdapter ergänzen; vollständige Storage-/Transport-/Crypto-Conformance-Suites bleiben offen.
 - [ ] Einheitliches Verhalten für Timeout, Cancellation, Fehler und Cleanup definieren.
 - [ ] Keine neue Runtime-Abhängigkeit ohne Bundlegrößen- und Wartungsbegründung hinzufügen.
