@@ -37,7 +37,7 @@ export type SignalingClusterDelivery =
  */
 export interface SignalingClusterAdapter {
   readonly serverId: string;
-  join(context: SignalingJoinContext, maxPlayers: number, metadata: SignalingRoomMetadata): Promise<string[]>;
+  join(context: SignalingJoinContext, maxPlayers: number, metadata?: SignalingRoomMetadata): Promise<string[]>;
   listRooms?(gameId: string, limit: number): Promise<SignalingRoomSummary[]>;
   leave(context: SignalingJoinContext): Promise<void>;
   send(context: SignalingJoinContext, targetPlayerId: string, payload: Record<string, unknown>): Promise<boolean>;
@@ -68,7 +68,6 @@ interface SignalingRoom {
   clients: Map<string, JoinedClient>;
   discoverable: boolean;
   name?: string;
-  createdAt: number;
 }
 const SIGNAL_PROTOCOL = "gamelink-signaling";
 const SIGNAL_VERSION = 1;
@@ -266,7 +265,7 @@ export class SignalingHub {
 
     room ??= {
       clients: new Map(), discoverable: metadata.discoverable,
-      ...(metadata.name ? { name: metadata.name } : {}), createdAt: Date.now()
+      ...(metadata.name ? { name: metadata.name } : {})
     };
     this.rooms.set(key, room);
     client.context = context;
