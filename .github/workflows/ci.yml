@@ -65,7 +65,7 @@ jobs:
       - name: Build production deployment image
         run: docker build --file deploy/Dockerfile --tag gamelink-backend-production:ci .
       - name: Validate operations scripts
-        run: bash -n deploy/scripts/backup-postgres.sh deploy/scripts/restore-postgres.sh
+        run: bash -n deploy/scripts/backup-postgres.sh deploy/scripts/backup-postgres-offsite.sh deploy/scripts/restore-postgres.sh
       - name: Validate deployment Compose files
         run: |
           cp deploy/.env.example .env
