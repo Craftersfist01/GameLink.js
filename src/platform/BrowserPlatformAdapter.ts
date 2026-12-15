@@ -1,4 +1,6 @@
-import { detectCapabilities } from "./ModuleRegistry";
+import { detectCapabilities } from "../core/ModuleRegistry";
+import { IndexedDBAdapter } from "../database/IndexedDBAdapter";
+import type { DatabaseOptions } from "../database/types";
 import type {
   PlatformAdapter,
   PlatformClockAdapter,
@@ -12,8 +14,10 @@ export interface BrowserPlatformAdapterOptions {
   storageDatabaseName?: string;
   /** Logical namespace. clear() only removes keys in this namespace. */
   storageNamespace?: string;
-  /** Disable IndexedDB storage while retaining browser clock/random/crypto services. */
+  /** Disable the optional namespaced key-value store while retaining the collection database. */
   storage?: boolean;
+  /** Disable the built-in GameLink collection database adapter. */
+  database?: boolean;
 }
 
 interface StoredValue {
@@ -198,7 +202,9 @@ export function createBrowserPlatformAdapter(
     throw new Error("createBrowserPlatformAdapter() can only run in a browser or worker runtime.");
   }
 
-  const storageAvailable = options.storage !== false && capabilities.features.indexedDB;
+  const indexedDBAvailable = capabilities.features.indexedDB;
+  const storageAvailable = options.storage !== false && indexedDBAvailable;
+  const databaseAvailable = options.database !== false && indexedDBAvailable;
   const crypto = createCrypto();
   const adapter: PlatformAdapter = {
     id: capabilities.runtime,
@@ -206,6 +212,13 @@ export function createBrowserPlatformAdapter(
     capabilities,
     clock: createClock(),
     random: createRandom(),
+    ...(databaseAvailable ? {
+      createDatabaseAdapter: (databaseOptions: DatabaseOptions) => IndexedDBAdapter.open(
+        databaseOptions.name ?? "gamelink",
+        databaseOptions.version ?? 2,
+        databaseOptions
+      )
+    } : {}),
     ...(storageAvailable ? {
       storage: new BrowserIndexedDBStorage(
         options.storageDatabaseName ?? "gamelink-platform",
