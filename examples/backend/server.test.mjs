@@ -164,7 +164,7 @@ test("authenticated key manifest API publishes, serves and revokes signed public
     method: "DELETE",
     headers: { authorization: `Bearer ${token("another-player")}` }
   });
-  assert.equal(stolen.status, 200);
+  assert.equal(stolen.status, 409);
   const revoked = await stolen.json();
   assert.equal(revoked.manifest.playerId, "another-player");
   assert.deepEqual(revoked.manifest.revokedKeyIds, []);
