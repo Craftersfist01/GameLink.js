@@ -2,7 +2,7 @@ FROM node:20-alpine AS build
 WORKDIR /app
 
 COPY package.json ./
-RUN npm install
+RUN npm install --ignore-scripts
 COPY . .
 RUN npm run build
 
@@ -11,7 +11,8 @@ ENV NODE_ENV=production HOST=0.0.0.0 PORT=8787
 WORKDIR /app
 
 COPY package.json ./
-RUN npm install --omit=dev && npm cache clean --force
+RUN npm install --omit=dev --ignore-scripts --no-save dotenv@16.4.7 ws@8.18.3 pg@8.13.1 redis@5.0.1 \
+    && npm cache clean --force
 COPY --from=build /app/dist ./dist
 RUN mkdir -p examples/backend
 COPY --from=build /app/examples/backend/server.mjs ./examples/backend/server.mjs
