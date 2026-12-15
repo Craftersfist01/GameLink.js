@@ -17,6 +17,17 @@ export interface SignalingJoinContext {
   roomId: string;
   playerId: string;
 }
+export interface SignalingRoomSummary {
+  gameId: string;
+  roomId: string;
+  playerCount: number;
+  maxPlayers: number;
+  name?: string;
+}
+export interface SignalingRoomMetadata {
+  discoverable: boolean;
+  name?: string;
+}
 export type SignalingClusterDelivery =
   | { kind: "relay"; context: SignalingJoinContext; targetPlayerId: string; payload: Record<string, unknown> }
   | { kind: "presence"; event: "peer-joined" | "peer-left"; context: SignalingJoinContext };
@@ -26,7 +37,8 @@ export type SignalingClusterDelivery =
  */
 export interface SignalingClusterAdapter {
   readonly serverId: string;
-  join(context: SignalingJoinContext, maxPlayers: number): Promise<string[]>;
+  join(context: SignalingJoinContext, maxPlayers: number, metadata: SignalingRoomMetadata): Promise<string[]>;
+  listRooms?(gameId: string, limit: number): Promise<SignalingRoomSummary[]>;
   leave(context: SignalingJoinContext): Promise<void>;
   send(context: SignalingJoinContext, targetPlayerId: string, payload: Record<string, unknown>): Promise<boolean>;
   publishPresence(context: SignalingJoinContext, event: "peer-joined" | "peer-left"): Promise<void>;
@@ -52,7 +64,12 @@ interface JoinedClient {
   context: SignalingJoinContext;
   disposers: Array<() => void>;
 }
-interface SignalingRoom { clients: Map<string, JoinedClient>; }
+interface SignalingRoom {
+  clients: Map<string, JoinedClient>;
+  discoverable: boolean;
+  name?: string;
+  createdAt: number;
+}
 const SIGNAL_PROTOCOL = "gamelink-signaling";
 const SIGNAL_VERSION = 1;
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -101,6 +118,28 @@ export class SignalingHub {
   }
   get roomCount(): number { return this.rooms.size; }
   get clientCount(): number { return this.clients.size; }
+
+  /** Lists only rooms explicitly marked discoverable by their first joining player. */
+  async listRooms(gameId: string, limit = 50): Promise<SignalingRoomSummary[]> {
+    this.assertOpen();
+    if (!isId(gameId)) throw new TypeError("gameId must contain 1 to 128 characters.");
+    if (!Number.isSafeInteger(limit) || limit <= 0 || limit > 100) {
+      throw new RangeError("limit must be an integer from 1 to 100.");
+    }
+    if (this.options.cluster?.listRooms) return this.options.cluster.listRooms(gameId, limit);
+    return [...this.rooms.entries()]
+      .filter(([, room]) => room.discoverable && room.clients.size > 0)
+      .map(([key, room]) => {
+        const [roomGameId, roomId] = JSON.parse(key) as [string, string];
+        return {
+          gameId: roomGameId, roomId, playerCount: room.clients.size,
+          maxPlayers: this.maxPlayersPerRoom, ...(room.name ? { name: room.name } : {})
+        };
+      })
+      .filter(room => room.gameId === gameId)
+      .sort((a, b) => a.roomId.localeCompare(b.roomId))
+      .slice(0, limit);
+  }
 
   attach(socket: SignalingSocket): () => void {
     this.assertOpen();
@@ -172,6 +211,19 @@ export class SignalingHub {
       this.reject(client, "Authentication returned an invalid player identity.", 1008); return;
     }
 
+    if (input.discoverable !== undefined && typeof input.discoverable !== "boolean") {
+      this.reject(client, "discoverable must be a boolean.");
+      return;
+    }
+    if (input.roomName !== undefined && (typeof input.roomName !== "string"
+      || input.roomName.trim().length === 0 || input.roomName.trim().length > 80)) {
+      this.reject(client, "roomName must contain 1 to 80 characters.");
+      return;
+    }
+    const metadata: SignalingRoomMetadata = {
+      discoverable: input.discoverable === true,
+      ...(typeof input.roomName === "string" ? { name: input.roomName.trim() } : {})
+    };
     const context: SignalingJoinContext = { gameId: input.gameId, roomId: input.roomId, playerId: identity.playerId };
     const key = roomKey(context.gameId, context.roomId);
     let room = this.rooms.get(key);
@@ -201,7 +253,7 @@ export class SignalingHub {
 
     let clusterPeers: string[] = [];
     if (this.options.cluster) {
-      try { clusterPeers = await this.options.cluster.join(context, this.maxPlayersPerRoom); }
+      try { clusterPeers = await this.options.cluster.join(context, this.maxPlayersPerRoom, metadata); }
       catch (error) {
         this.report(error, client);
         this.reject(client, "Could not join the distributed signaling room.", 1013); return;
@@ -212,7 +264,10 @@ export class SignalingHub {
       }
     }
 
-    room ??= { clients: new Map() };
+    room ??= {
+      clients: new Map(), discoverable: metadata.discoverable,
+      ...(metadata.name ? { name: metadata.name } : {}), createdAt: Date.now()
+    };
     this.rooms.set(key, room);
     client.context = context;
     room.clients.set(context.playerId, client);
