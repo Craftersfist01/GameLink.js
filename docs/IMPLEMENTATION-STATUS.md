@@ -58,3 +58,6 @@ CI is configured to exercise PostgreSQL 16 and Redis 7. A successful CI run is r
 
 
 - `TransportRoom` now owns adapter-backed peer membership, scoped message framing, ready/state/leave events, partial broadcast failures and deterministic cleanup. The application still owns signaling and peer discovery; no server is started by these APIs.
+
+
+- Shared `PairingInvite` helpers now create, serialize and validate versioned offer/answer QR/text payloads with player-ID checks, signal-role checks, size limits and a five-minute default expiry. The browser QR demo uses this shared format. Invites remain unauthenticated signaling payloads; they do not provide room discovery or identity verification.
