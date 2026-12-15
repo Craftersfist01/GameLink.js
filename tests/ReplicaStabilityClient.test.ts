@@ -78,6 +78,7 @@ describe("ReplicaStabilityClient", () => {
       if (String(input).endsWith("/register")) {
         return json({ replicaId: "device-a", sessionId: "session-secret-123456789", epoch: 1, requiresSnapshot: true }, 201);
       }
+      if (String(input).endsWith("/unregister")) return json({ accepted: true, removed: true });
       return json({ error: "room membership expired" }, 403);
     });
     const client = new ReplicaStabilityClient({
