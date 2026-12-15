@@ -171,3 +171,88 @@ describe("TransportRoom", () => {
     room.close();
   });
 });
+
+
+describe("TransportRoom reconnect", () => {
+  it("reconnects through the adapter only when explicitly enabled", async () => {
+    vi.useFakeTimers();
+    try {
+      const harness = createHarness();
+      const room = new TransportRoom({
+        gameId: "game", roomId: "room", localPlayerId: "host",
+        transport: harness.transport,
+        reconnect: { enabled: true, initialDelayMs: 10, maxDelayMs: 20, maxAttempts: 2 }
+      });
+      const reconnecting = vi.fn();
+      const reconnected = vi.fn();
+      room.on("peerreconnecting", reconnecting);
+      room.on("peerreconnected", reconnected);
+      await room.connectPeer("guest");
+      const first = harness.connections.get("guest")!;
+      first.setState("failed");
+      expect(room.peerCount).toBe(1);
+      expect(reconnecting).toHaveBeenCalledWith({ playerId: "guest", attempt: 1, delayMs: 10 });
+      await vi.advanceTimersByTimeAsync(10);
+      const replacement = harness.connections.get("guest")!;
+      expect(harness.connect).toHaveBeenCalledTimes(2);
+      expect(replacement).not.toBe(first);
+      expect(first.closed).toBe(true);
+      expect(reconnected).toHaveBeenCalledWith({ playerId: "guest", attempt: 1 });
+      expect(room.playerIds).toEqual(["guest"]);
+      room.close();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("cancels a pending retry when the peer is removed", async () => {
+    vi.useFakeTimers();
+    try {
+      const harness = createHarness();
+      const room = new TransportRoom({
+        gameId: "game", roomId: "room", localPlayerId: "host",
+        transport: harness.transport,
+        reconnect: { enabled: true, initialDelayMs: 10 }
+      });
+      await room.connectPeer("guest");
+      harness.connections.get("guest")!.setState("closed");
+      room.removePeer("guest", false);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(harness.connect).toHaveBeenCalledTimes(1);
+      expect(room.peerCount).toBe(0);
+      room.close();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("removes a peer after the configured retry budget is exhausted", async () => {
+    vi.useFakeTimers();
+    try {
+      const first = new FakeConnection();
+      const connect = vi.fn().mockResolvedValueOnce(first).mockRejectedValue(new Error("signaling unavailable"));
+      const transport: PlatformTransportAdapter = { connect };
+      const room = new TransportRoom({
+        gameId: "game", roomId: "room", localPlayerId: "host",
+        transport, reconnect: { enabled: true, maxAttempts: 2, initialDelayMs: 1, maxDelayMs: 1 }
+      });
+      const failures = vi.fn();
+      const left = vi.fn();
+      room.on("reconnectfailed", failures);
+      room.on("peerleave", left);
+      await room.connectPeer("guest");
+      first.setState("failed");
+      await vi.advanceTimersByTimeAsync(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(connect).toHaveBeenCalledTimes(3);
+      expect(failures).toHaveBeenCalledTimes(2);
+      expect(room.peerCount).toBe(0);
+      expect(left).toHaveBeenCalledWith({ playerId: "guest" });
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("keeps the existing default behavior when reconnect is omitted", async () => {
+    const harness = createHarness();
+    const room = new TransportRoom({ gameId: "game", roomId: "room", localPlayerId: "host", transport: harness.transport });
+    await room.connectPeer("guest");
+    harness.connections.get("guest")!.setState("failed");
+    expect(room.peerCount).toBe(0);
+    room.close();
+  });
+});
