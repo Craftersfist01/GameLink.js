@@ -27,7 +27,7 @@ This document distinguishes implemented SDK/reference-backend capabilities from 
 ## Adapter migration still open
 
 - The browser adapter now injects the existing IndexedDB collection adapter into GameLink by default when IndexedDB is available. The IndexedDB implementation still uses its browser-native API internally; a fully abstract cross-platform storage backend and shared storage conformance suite remain open.
-- WebRTC PeerConnection is not yet backed by the injected transport contract.
+- `createWebRTCTransportAdapter()` now bridges an application-negotiated WebRTC `PeerConnection` into the platform transport contract, including readiness, byte messages, delivery modes, sender IDs, state changes and cleanup. The application still owns signaling and peer creation; the bridge does not discover peers or start a server.
 - Browser, Node and native adapter implementations, signaling abstraction, scheduler/cancellation contracts and full conformance suites remain open.
 - Do not claim Godot, Unity or Unreal support until native implementations pass shared protocol and adapter tests.
 

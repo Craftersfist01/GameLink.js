@@ -652,3 +652,33 @@ The client calls `GET /api/games/:gameId/rooms/:roomId/snapshot` and `POST /api/
 ## Node.js hybrid backend
 
 See [the backend deployment guide](../examples/backend/README.md) for the runnable `ws` host, PostgreSQL snapshot store, Redis multi-instance signaling adapter, coturn REST credential configuration and HTTP endpoints. The PostgreSQL store holds an advisory transaction lock across the complete authoritative room operation so separate API instances serialize writes to the same room.
+
+
+## WebRTC platform transport bridge
+
+Use `createWebRTCTransportAdapter(connectPeer)` to expose an existing GameLink `PeerConnection` through the platform-neutral `PlatformTransportAdapter` contract. The application still owns peer creation and signaling; the callback receives the remote `peerId` and optional metadata and must apply its offer/answer exchange to the returned peer. The bridge waits for both reliable and unreliable data channels, then maps byte messages, sender IDs, delivery modes, state changes and cleanup.
+
+```ts
+import {
+  PeerConnection,
+  createWebRTCTransportAdapter
+} from "@gamelink-js/core";
+
+const transport = createWebRTCTransportAdapter(async ({ peerId }) => {
+  const peer = new PeerConnection({
+    gameId: "my-game",
+    roomId: "room-123",
+    playerId: "local-player"
+  });
+
+  // Application-owned signaling: exchange the offer/answer with peerId,
+  // then call acceptAnswer() or acceptOffer() on the appropriate peer.
+  await applicationSignaling.negotiate(peerId, peer);
+  return peer;
+}, { readyTimeoutMs: 15_000 });
+
+const connection = await transport.connect({ peerId: "remote-player" });
+connection.send(new TextEncoder().encode("hello"), "reliable");
+```
+
+The example's `applicationSignaling` is application code, not a GameLink service. No server, WebSocket, or background process is started by this adapter. Reliable messages retain the existing GameLink acknowledgement/retry behavior; unreliable messages use the existing unordered, zero-retransmit data channel. The bridge wraps payload bytes in a small Base64 transport frame because the current peer protocol is JSON-envelope based.
