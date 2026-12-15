@@ -9,7 +9,7 @@ This document distinguishes implemented SDK/reference-backend capabilities from 
 - Platform adapter contracts for clock, secure random bytes, optional key-value storage, peer transport and crypto; GameLink validates and exposes an injected adapter to optional modules, and uses its secure random source for player IDs. A built-in browser/worker adapter now provides a monotonic clock, Web Crypto randomness and crypto operations, optional namespaced IndexedDB key-value storage, and a database factory that reuses the existing IndexedDB collection adapter while preserving indexes, migrations and transactions.
 
 - Browser-local database abstractions with memory and IndexedDB adapters.
-- WebRTC peer connections, reliable/unreliable data channels, bounded ACK/retry handling and a persistent reliable outbox.
+- WebRTC peer connections, reliable/unreliable data channels, bounded ACK/retry handling and a persistent reliable outbox. The optional `SignalingClient` handles authenticated WebSocket room joins and offer/answer/ICE relay against the reference signaling backend; application code still creates and owns peer connections.
 - Reconnect manager for application-supplied signaling callbacks.
 - State-based G-Counter and OR-Set CRDTs, mesh gossip, optional Ed25519 frame signing plus authority-signed key manifests with expiry, sequence/rollback checks, durable verifier-state export/restore including active public keys, rotation and revocation, peer authorization, bounded state and relay paths.
 - IndexedDB-backed CRDT snapshot persistence.
