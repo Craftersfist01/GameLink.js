@@ -33,6 +33,8 @@ export type { StateSyncOptions, StateSyncEvents, SyncOperation, SyncRecord, Sync
 export { GCounter, ORSet, canonicalJson } from "./network/Crdt";
 export { ReplicaStabilityTracker } from "./network/ReplicaStabilityTracker";
 export { Ed25519FrameKeyring } from "./network/Ed25519FrameKeyring";
+export { SignedKeyManifestAuthority, SignedKeyManifestVerifier } from "./network/SignedKeyManifest";
+export type { SignedKeyManifest, SignedKeyManifestEntry, SignedKeyManifestEnvelope } from "./network/SignedKeyManifest";
 export type { ReplicaAckVector, ReplicaStabilityMember, ReplicaStabilitySnapshot, ReplicaStabilityOptions } from "./network/ReplicaStabilityTracker";
 export type { GCounterState, ORSetState, ORSetEntry, ORSetRemovedRange, CrdtChangeListener } from "./network/Crdt";
 export { MeshCrdtSync } from "./network/MeshCrdtSync";
