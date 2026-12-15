@@ -652,3 +652,26 @@ The client calls `GET /api/games/:gameId/rooms/:roomId/snapshot` and `POST /api/
 ## Node.js hybrid backend
 
 See [the backend deployment guide](../examples/backend/README.md) for the runnable `ws` host, PostgreSQL snapshot store, Redis multi-instance signaling adapter, coturn REST credential configuration and HTTP endpoints. The PostgreSQL store holds an advisory transaction lock across the complete authoritative room operation so separate API instances serialize writes to the same room.
+
+
+## QR/text pairing invites
+
+`createPairingInvite()`, `serializePairingInvite()` and `parsePairingInvite()` provide a shared, versioned format for exchanging WebRTC offer/answer signals through QR codes or copy/paste.
+
+```ts
+import { createPairingInvite, serializePairingInvite, parsePairingInvite } from "@gamelink-js/core";
+
+const invite = createPairingInvite({ role: "offer", fromPlayerId: "host-player", signal: await peer.createOffer() });
+const qrPayload = serializePairingInvite(invite);
+
+// On the joining device:
+const received = parsePairingInvite(qrPayload);
+if (received.role !== "offer") throw new Error("Expected an offer");
+const answer = await guestPeer.acceptOffer(received.signal);
+const response = createPairingInvite({ role: "answer", fromPlayerId: "guest-player", toPlayerId: received.fromPlayerId, signal: answer });
+const answerQrPayload = serializePairingInvite(response);
+```
+
+Invites are versioned, size-limited, validate player IDs and signal roles, and expire after five minutes by default. Override the TTL with `ttlMs` when creating an invite; pass `now` to the parser for deterministic testing. The parser rejects expired invites before signaling is applied.
+
+**Security boundary:** an invite is only a transport for SDP/signaling data. It does not authenticate the sender, reserve a room, prevent a copied QR code from being reused before expiry, or bypass NAT/firewalls. Do not treat `fromPlayerId` as a verified identity. QR payloads should only be shared with the intended peer.
