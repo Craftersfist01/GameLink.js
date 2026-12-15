@@ -41,7 +41,7 @@ Ein Status darf nur nach Codeprüfung und passenden Tests geändert werden. Doku
 | Deployment-Beispiele | [x] | Docker/Compose, Caddy-/TURN-Profil, Monitoring- und Backup-Skripte |
 | Produktive TLS-/TURN-Infrastruktur | [!] | Muss mit echten Domains, Zertifikaten, Secrets, Firewalls und Netzwerken betrieben und geprüft werden |
 | Vollständige Room Discovery / Lobby / Presence | [ ] | Noch nicht als vollständiger SDK-Workflow vorhanden |
-| Universelle Modulregistrierung / Capability API | [~] | Zielarchitektur, noch nicht als vollständiger Modul-Lifecycle standardisiert |
+| Core Module Registry / Runtime Capabilities | [x] | Per-Instance-Registry, explizite Aktivierung, Dependency-Resolver, Capability-Gates, Rollback und Reverse-Cleanup implementiert; Packaging/Tree-Shaking und plattformübergreifende Adapter bleiben offen |
 | Native Engine-Adapter | [ ] | Godot, Unity und Unreal benötigen eigene Implementierungen |
 | Replay, Spectator, Turniere | [ ] | Geplante optionale Module |
 | Stabile 1.0 / npm Release | [ ] | API-, Browser-, Sicherheits- und Release-Gates offen |
@@ -715,7 +715,7 @@ Diese Reihenfolge minimiert Architektur-Rückbau und baut auf dem echten Ist-Sta
 |---:|---|---|---|---|
 | 1 | Dokumentationsabgleich | README, SPECIFICATION, PROJECT_CONTEXT, API, Status | Keine | Widerspruchsfreie Grundlage |
 | 2 | Browser-/Storage-Härtung | IndexedDB Integration, Migration, Reload, Fehlerfälle | Bestehende DB | Verlässliche lokale Persistenz |
-| 3 | Core Module Registry | Module Lifecycle, Dependency Resolver, Capabilities | Core | Einheitliche optionale Module |
+| 3 | Core Module Registry | Module Lifecycle, Dependency Resolver, Runtime Capabilities | Core | [x] Implementiert; Adapter Contracts und Bundle-Splitting bleiben separate Aufgaben |
 | 4 | Adapter Contracts | Storage, Transport, Crypto, Clock, Lifecycle | Module Registry teilweise parallel | Plattformneutraler Core |
 | 5 | Room Lifecycle | Create/Join/Leave, Codes, Invite, QR, Discovery | Network/Signaling | Tatsächliche Multiplayer-Räume |
 | 6 | Player/Presence | Profile, Status, Roles, session binding | Rooms | Vollständige Spielerverwaltung |
