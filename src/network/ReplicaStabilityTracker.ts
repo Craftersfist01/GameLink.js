@@ -191,12 +191,13 @@ export class ReplicaStabilityTracker {
   /** Remove expired leases and return their replica IDs. */
   expire(now = this.now()): string[] {
     if (!Number.isSafeInteger(now) || now < 0) throw new RangeError("now must be a non-negative safe integer.");
-    const expired: string[] = [];
-    for (const [replicaId, member] of this.members) {
-      if (member.expiresAt <= now) {
-        this.members.delete(replicaId);
-        expired.push(replicaId);
-      }
+    const expired = [...this.members.values()]
+      .filter(member => member.expiresAt <= now)
+      .map(member => member.replicaId);
+    if (expired.length > 0) {
+      if (this.epoch >= Number.MAX_SAFE_INTEGER) throw new RangeError("Replica membership epoch is exhausted.");
+      for (const replicaId of expired) this.members.delete(replicaId);
+      this.epoch += 1;
     }
     return expired;
   }
