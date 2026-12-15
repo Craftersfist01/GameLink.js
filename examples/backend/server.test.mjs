@@ -160,6 +160,30 @@ test("authenticated key manifest API publishes, serves and revokes signed public
   assert.equal(read.status, 200);
   assert.deepEqual(await read.json(), envelope);
 
+  const controller = new AbortController();
+  const events = await fetch(`${httpUrl}/api/players/${playerId}/key-manifest/events`, {
+    headers: { authorization: `Bearer ${token("watcher")}`, accept: "text/event-stream" },
+    signal: controller.signal
+  });
+  assert.equal(events.status, 200);
+  assert.match(events.headers.get("content-type"), /text\/event-stream/);
+  const nextManifestEvent = createSseReader(events.body);
+  const initialManifestEvent = await nextManifestEvent();
+  assert.equal(initialManifestEvent.manifest.sequence, 1);
+
+  const secondFrameKey = generateKeyPairSync("ed25519");
+  const secondPublicKeySpki = secondFrameKey.publicKey.export({ format: "der", type: "spki" }).toString("base64url");
+  const publishSecond = await fetch(`${httpUrl}/api/me/key-manifest`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token(playerId)}`, "content-type": "application/json" },
+    body: JSON.stringify({ keyId: "device-key-2", publicKeySpki: secondPublicKeySpki })
+  });
+  assert.equal(publishSecond.status, 200);
+  const rotatedManifestEvent = await nextManifestEvent();
+  assert.equal(rotatedManifestEvent.manifest.sequence, 2);
+  assert.equal(rotatedManifestEvent.manifest.keys.length, 2);
+  controller.abort();
+
   const stolen = await fetch(`${httpUrl}/api/me/key-manifest/device-key-1`, {
     method: "DELETE",
     headers: { authorization: `Bearer ${token("another-player")}` }
