@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Database } from "../src/database/Database";
+import { MemoryAdapter } from "../src/database/MemoryAdapter";
 
 describe("Database collections", () => {
   it("provides a typed collection facade", async () => {
@@ -13,6 +14,14 @@ describe("Database collections", () => {
     await players.delete("p1");
     expect(await players.get("p1")).toBeUndefined();
     await db.close();
+  });
+
+  it("accepts an injected DatabaseAdapter instance", async () => {
+    const adapter = new MemoryAdapter();
+    const db = await Database.open({ adapter });
+    await db.collection("settings").set("volume", 0.75);
+    expect(await db.collection("settings").get("volume")).toBe(0.75);
+    db.close();
   });
 
   it("rejects empty collection names", async () => {
