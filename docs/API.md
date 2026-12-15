@@ -716,13 +716,18 @@ room.close();
 
 ## QR/text pairing invites
 
-`createPairingInvite()`, `serializePairingInvite()` and `parsePairingInvite()` provide a shared, versioned format for exchanging WebRTC offer/answer signals through QR codes or copy/paste.
+`createPairingInvite()`, `serializePairingInvite()` and `parsePairingInvite()` provide a shared, versioned format for exchanging WebRTC offer/answer signals through QR codes or copy/paste. `createPairingInviteUrl()` and `parsePairingInviteUrl()` add a shareable web-link wrapper for a dedicated join page.
 
 ```ts
 import { createPairingInvite, serializePairingInvite, parsePairingInvite } from "@gamelink-js/core";
 
 const invite = createPairingInvite({ role: "offer", fromPlayerId: "host-player", signal: await peer.createOffer() });
 const qrPayload = serializePairingInvite(invite);
+const inviteUrl = createPairingInviteUrl(invite, "https://game.example/join");
+
+// On the join page, pass location.href:
+const linkedInvite = parsePairingInviteUrl(location.href);
+if (!linkedInvite || linkedInvite.role !== "offer") throw new Error("No valid room invite");
 
 // On the joining device:
 const received = parsePairingInvite(qrPayload);
@@ -732,7 +737,7 @@ const response = createPairingInvite({ role: "answer", fromPlayerId: "guest-play
 const answerQrPayload = serializePairingInvite(response);
 ```
 
-Invites are versioned, size-limited, validate player IDs and signal roles, and expire after five minutes by default. Override the TTL with `ttlMs` when creating an invite; pass `now` to the parser for deterministic testing. The parser rejects expired invites before signaling is applied.
+Invites are versioned, size-limited, validate player IDs and signal roles, and expire after five minutes by default. Link payloads are placed in the URL fragment (`#gamelink-invite=...`), not the query string, so browsers do not send the SDP payload to the web server in HTTP requests or referrer headers. The link replaces any existing fragment, so use a dedicated join-page URL. The URL only transports the offer; the guest must still return an answer through a second link, QR code, copy/paste or a signaling service. Override the TTL with `ttlMs` when creating an invite; pass `now` to the parser for deterministic testing. The parser rejects expired invites before signaling is applied.
 
 **Security boundary:** an invite is only a transport for SDP/signaling data. It does not authenticate the sender, reserve a room, prevent a copied QR code from being reused before expiry, or bypass NAT/firewalls. Do not treat `fromPlayerId` as a verified identity. QR payloads should only be shared with the intended peer.
 
