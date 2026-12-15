@@ -76,7 +76,7 @@ describe("SignedKeyManifestVerifier", () => {
       playerId: "alice",
       issuedAt: now - 1000,
       expiresAt: now + 60_000,
-      keys: [{ keyId: "key-1", publicKeySpki: alice.publicKeySppi ?? alice.publicKeySpki }],
+      keys: [{ keyId: "key-1", publicKeySpki: alice.publicKeySpki }],
       revokedKeyIds: [] as string[]
     };
     await verifier.apply(await authority.sign({ ...base, sequence: 1 }), now);
