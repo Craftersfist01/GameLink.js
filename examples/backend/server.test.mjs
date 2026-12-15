@@ -356,22 +356,29 @@ test("authoritative HTTP API persists actions and deduplicates operation IDs", {
 test("replica stability API binds leases to the authenticated player and persists watermarks", {
   skip: !process.env.TEST_DATABASE_URL
 }, async t => {
-  const { app, httpUrl } = await start({ DATABASE_URL: process.env.TEST_DATABASE_URL, REPLICA_REGISTRY_SECRET: registrySecret });
+  const { app, httpUrl, url } = await start({ DATABASE_URL: process.env.TEST_DATABASE_URL, REPLICA_REGISTRY_SECRET: registrySecret });
   t.after(() => app.close());
+  const socket = new WebSocket(url, { origin });
+  t.after(() => socket.close());
+  await new Promise((resolve, reject) => { socket.once("open", resolve); socket.once("error", reject); });
+  const joined = nextMessage(socket);
+  socket.send(JSON.stringify({ protocol: "gamelink-signaling", version: 1, type: "join", gameId: "replica-api-test", roomId: "room-placeholder", token: token("replica-owner") }));
+  await joined;
   const gameId = "replica-api-test";
-  const roomId = randomUUID();
+  const roomId = "room-placeholder";
   const base = `${httpUrl}/api/games/${gameId}/rooms/${roomId}/replicas`;
   const auth = playerId => ({ authorization: `Bearer ${token(playerId)}`, "x-gamelink-replica-registry-key": registrySecret, "content-type": "application/json" });
+  const playerAuth = playerId => ({ authorization: `Bearer ${token(playerId)}`, "content-type": "application/json" });
   const register = await fetch(`${base}/register`, {
     method: "POST",
-    headers: auth("replica-owner"),
+    headers: playerAuth("replica-owner"),
     body: JSON.stringify({ replicaId: "device-a" })
   });
   assert.equal(register.status, 201);
   const registration = await register.json();
   const noServiceKey = await fetch(`${base}/register`, {
     method: "POST",
-    headers: { authorization: `Bearer ${token("replica-owner")}`, "content-type": "application/json" },
+    headers: playerAuth("not-joined"),
     body: JSON.stringify({ replicaId: "no-service-key" })
   });
   assert.equal(noServiceKey.status, 403);
@@ -389,7 +396,7 @@ test("replica stability API binds leases to the authenticated player and persist
 
   const heartbeat = await fetch(`${base}/heartbeat`, {
     method: "POST",
-    headers: auth("replica-owner"),
+    headers: playerAuth("replica-owner"),
     body: JSON.stringify({ replicaId: "device-a", sessionId: registration.sessionId })
   });
   assert.equal(heartbeat.status, 200);
@@ -428,7 +435,7 @@ test("replica stability API binds leases to the authenticated player and persist
 
   const leave = await fetch(`${base}/unregister`, {
     method: "POST",
-    headers: auth("replica-owner"),
+    headers: playerAuth("replica-owner"),
     body: JSON.stringify({ replicaId: "device-a", sessionId: registration.sessionId })
   });
   assert.equal(leave.status, 200);
@@ -438,9 +445,15 @@ test("replica stability API binds leases to the authenticated player and persist
   });
   assert.deepEqual((await afterLeave.json()).stableVector, {});
 
+  const otherSocket = new WebSocket(url, { origin });
+  t.after(() => otherSocket.close());
+  await new Promise((resolve, reject) => { otherSocket.once("open", resolve); otherSocket.once("error", reject); });
+  const otherJoined = nextMessage(otherSocket);
+  otherSocket.send(JSON.stringify({ protocol: "gamelink-signaling", version: 1, type: "join", gameId, roomId, token: token("different-player") }));
+  await otherJoined;
   const otherOwner = await fetch(`${base}/register`, {
     method: "POST",
-    headers: auth("different-player"),
+    headers: playerAuth("different-player"),
     body: JSON.stringify({ replicaId: "device-a" })
   });
   assert.equal(otherOwner.status, 201);
