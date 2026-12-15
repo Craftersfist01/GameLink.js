@@ -4,6 +4,9 @@ This document distinguishes implemented SDK/reference-backend capabilities from 
 
 ## Implemented in the repository
 
+- Per-instance optional module registry with explicit activation, dependency ordering, cycle/duplicate validation, capability requirements, initialization rollback and reverse-order cleanup.
+- Runtime capability snapshot for WebRTC, IndexedDB, WebCrypto, BroadcastChannel, WebSocket, Service Workers and secure contexts; test/platform overrides do not provide polyfills.
+
 - Browser-local database abstractions with memory and IndexedDB adapters.
 - WebRTC peer connections, reliable/unreliable data channels, bounded ACK/retry handling and a persistent reliable outbox.
 - Reconnect manager for application-supplied signaling callbacks.

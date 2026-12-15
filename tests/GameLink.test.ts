@@ -44,6 +44,73 @@ describe("GameLink", () => {
     await game.destroy();
   });
 
+  it("initializes only explicitly enabled modules and cleans them up on destroy", async () => {
+    const calls: string[] = [];
+    const game = new GameLink({
+      gameId: "module-game",
+      database: { adapter: "memory" },
+      enabledModules: ["lobby"],
+      moduleDefinitions: [
+        {
+          id: "storage-helper",
+          initialize: ({ db }) => {
+            calls.push("storage:init");
+            expect(db).toBeDefined();
+            return () => { calls.push("storage:destroy"); };
+          }
+        },
+        {
+          id: "lobby",
+          dependencies: ["storage-helper"],
+          initialize: ({ game: instance }) => {
+            calls.push("lobby:init");
+            expect(instance).toBe(game);
+          }
+        },
+        {
+          id: "unused",
+          initialize: () => { calls.push("unused:init"); }
+        }
+      ]
+    });
+
+    await game.init();
+    expect(calls).toEqual(["storage:init", "lobby:init"]);
+    expect(game.modules.initializedIds).toEqual(["storage-helper", "lobby"]);
+
+    await game.destroy();
+    expect(calls).toEqual(["storage:init", "lobby:init", "storage:destroy"]);
+  });
+
+  it("exposes runtime capabilities before initialization", () => {
+    const game = new GameLink({
+      gameId: "capability-game",
+      capabilityOverrides: {
+        runtime: "browser",
+        features: { webRTC: true, indexedDB: false }
+      }
+    });
+    expect(game.capabilities.runtime).toBe("browser");
+    expect(game.capabilities.features.webRTC).toBe(true);
+    expect(game.capabilities.features.indexedDB).toBe(false);
+  });
+
+  it("does not leave the database open when an enabled module fails", async () => {
+    const game = new GameLink({
+      gameId: "failed-module-game",
+      database: { adapter: "memory" },
+      enabledModules: ["broken"],
+      moduleDefinitions: [{
+        id: "broken",
+        initialize: () => { throw new Error("module initialization failed"); }
+      }]
+    });
+
+    await expect(game.init()).rejects.toThrow("module initialization failed");
+    expect(game.isInitialized).toBe(false);
+    expect(game.modules.initializedIds).toEqual([]);
+  });
+
   it("requires a gameId and rejects blank player names", () => {
     expect(() => new GameLink({ gameId: " " })).toThrow("gameId");
     expect(() => new GameLink({ gameId: "game", playerName: " " })).toThrow("playerName");

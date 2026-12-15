@@ -1,5 +1,17 @@
 export { GameLink } from "./GameLink";
-export type { GameLinkOptions, GameLinkEvents } from "./GameLink";
+export type { GameLinkOptions, GameLinkEvents, GameLinkModuleContext } from "./GameLink";
+export {
+  detectCapabilities,
+  ModuleRegistry,
+  ModuleRegistryError
+} from "./core/ModuleRegistry";
+export type {
+  CapabilityOverrides,
+  GameLinkModule,
+  RuntimeCapabilities,
+  RuntimeCapability,
+  ModuleRegistryState
+} from "./core/ModuleRegistry";
 export { Database } from "./database/Database";
 export { Collection } from "./database/Collection";
 export { MemoryAdapter } from "./database/MemoryAdapter";
