@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from "vitest";
-import { EventEmitter } from "../src/core/EventEmitter";
 import { TransportRoom } from "../src/network/TransportRoom";
 import type {
   PlatformDeliveryMode,
