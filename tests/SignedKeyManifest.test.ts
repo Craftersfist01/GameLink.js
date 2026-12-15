@@ -92,6 +92,34 @@ describe("SignedKeyManifestVerifier", () => {
     )).rejects.toThrow("does not match");
   });
 
+
+  it("restores sequence and revocation state across verifier restarts", async () => {
+    const authority = await SignedKeyManifestAuthority.generate();
+    const alice = await Ed25519FrameKeyring.generate("alice", "key-1");
+    const bob = await Ed25519FrameKeyring.generate("bob", "bob-key");
+    const first = await SignedKeyManifestVerifier.create(authority.publicKeySpki, bob.keyring);
+    const now = 1_000_000;
+    const manifest = {
+      version: 1 as const,
+      playerId: "alice",
+      sequence: 1,
+      issuedAt: now - 1000,
+      expiresAt: now + 60_000,
+      keys: [{ keyId: "key-1", publicKeySpki: alice.publicKeySpki }],
+      revokedKeyIds: [] as string[]
+    };
+    await first.apply(await authority.sign(manifest), now);
+    await first.apply(await authority.sign({
+      ...manifest, sequence: 2, keys: [], revokedKeyIds: ["key-1"]
+    }), now);
+    const persisted = first.exportState();
+    const restartedKeyring = await Ed25519FrameKeyring.generate("bob2", "bob2-key");
+    const restarted = await SignedKeyManifestVerifier.create(authority.publicKeySpki, restartedKeyring);
+    restarted.restoreState(persisted);
+    await expect(restarted.apply(await authority.sign({ ...manifest, sequence: 1 }), now)).rejects.toThrow("rollback");
+    await expect(restarted.apply(await authority.sign({ ...manifest, sequence: 3 }), now)).rejects.toThrow("revoked");
+  });
+
   it("does not allow a revoked key ID to be reintroduced", async () => {
     const authority = await SignedKeyManifestAuthority.generate();
     const alice = await Ed25519FrameKeyring.generate("alice", "key-1");
