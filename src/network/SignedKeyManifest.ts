@@ -75,13 +75,45 @@ function validateManifest(manifest: SignedKeyManifest): void {
  * secret store; never ship it to browsers. The public key is pinned by clients.
  */
 export class SignedKeyManifestAuthority {
-  private constructor(private readonly privateKey: CryptoKey, readonly publicKeySpki: string) {}
+  private constructor(
+    private readonly privateKey: CryptoKey,
+    readonly publicKeySpki: string,
+    /** Provision this value once into a server-side secret manager, then discard it. */
+    readonly provisioningPrivateKeyPkcs8: string
+  ) {}
 
   static async generate(): Promise<SignedKeyManifestAuthority> {
     if (!globalThis.crypto?.subtle) throw new Error("WebCrypto is required for signed key manifests.");
-    const pair = await crypto.subtle.generateKey({ name: "Ed25519" }, false, ["sign", "verify"]) as CryptoKeyPair;
-    const spki = await crypto.subtle.exportKey("spki", pair.publicKey);
-    return new SignedKeyManifestAuthority(pair.privateKey, toBase64Url(new Uint8Array(spki)));
+    const pair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]) as CryptoKeyPair;
+    const [spki, pkcs8] = await Promise.all([
+      crypto.subtle.exportKey("spki", pair.publicKey),
+      crypto.subtle.exportKey("pkcs8", pair.privateKey)
+    ]);
+    const privateKey = await crypto.subtle.importKey("pkcs8", pkcs8, { name: "Ed25519" }, false, ["sign"]);
+    return new SignedKeyManifestAuthority(
+      privateKey,
+      toBase64Url(new Uint8Array(spki)),
+      toBase64Url(new Uint8Array(pkcs8))
+    );
+  }
+
+  /** Rehydrate a signer from a PKCS#8 secret stored by the application. */
+  static async importPrivateKey(pkcs8Base64Url: string, publicKeySpki: string): Promise<SignedKeyManifestAuthority> {
+    if (!globalThis.crypto?.subtle) throw new Error("WebCrypto is required for signed key manifests.");
+    const privateBytes = fromBase64Url(pkcs8Base64Url);
+    const publicBytes = fromBase64Url(publicKeySpki);
+    const privateKey = await crypto.subtle.importKey(
+      "pkcs8", toArrayBuffer(privateBytes), { name: "Ed25519" }, false, ["sign"]
+    );
+    const publicKey = await crypto.subtle.importKey(
+      "spki", toArrayBuffer(publicBytes), { name: "Ed25519" }, false, ["verify"]
+    );
+    const challenge = crypto.getRandomValues(new Uint8Array(32));
+    const signature = await crypto.subtle.sign({ name: "Ed25519" }, privateKey, challenge);
+    if (!await crypto.subtle.verify({ name: "Ed25519" }, publicKey, signature, challenge)) {
+      throw new Error("Manifest signing private key does not match the pinned public key.");
+    }
+    return new SignedKeyManifestAuthority(privateKey, publicKeySpki, pkcs8Base64Url);
   }
 
   async sign(manifest: SignedKeyManifest): Promise<SignedKeyManifestEnvelope> {
