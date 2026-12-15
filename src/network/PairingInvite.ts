@@ -141,7 +141,9 @@ export function parsePairingInviteUrl(
   const values = params.getAll("gamelink-invite");
   if (values.length === 0) return null;
   if (values.length !== 1) throw new TypeError("Pairing invite URL must contain exactly one invite payload.");
-  return parsePairingInvite(values[0], options);
+  const payload = values[0];
+  if (payload === undefined) throw new TypeError("Pairing invite URL is missing its payload.");
+  return parsePairingInvite(payload, options);
 }
 
 /** Parses, validates and checks expiry before an invite is used for WebRTC signaling. */
