@@ -172,20 +172,26 @@ function signingAlgorithm(key: CryptoKey): AlgorithmIdentifier | EcdsaParams | R
   }
 }
 
+function toArrayBuffer(data: Uint8Array): ArrayBuffer {
+  const buffer = new ArrayBuffer(data.byteLength);
+  new Uint8Array(buffer).set(data);
+  return buffer;
+}
+
 function createCrypto(): PlatformCryptoAdapter | undefined {
   const subtle = globalThis.crypto?.subtle;
   if (!subtle) return undefined;
   return {
     async digest(data, algorithm = "SHA-256") {
-      return new Uint8Array(await subtle.digest(algorithm, data));
+      return new Uint8Array(await subtle.digest(algorithm, toArrayBuffer(data)));
     },
     async sign(data, privateKey) {
       const key = privateKey as CryptoKey;
-      return new Uint8Array(await subtle.sign(signingAlgorithm(key), key, data));
+      return new Uint8Array(await subtle.sign(signingAlgorithm(key), key, toArrayBuffer(data)));
     },
     async verify(data, signature, publicKey) {
       const key = publicKey as CryptoKey;
-      return subtle.verify(signingAlgorithm(key), key, signature, data);
+      return subtle.verify(signingAlgorithm(key), key, toArrayBuffer(signature), toArrayBuffer(data));
     }
   };
 }
