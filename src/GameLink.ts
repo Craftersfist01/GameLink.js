@@ -39,11 +39,18 @@ export interface GameLinkEvents {
   destroyed: undefined;
 }
 
-function createId(): string {
+function createId(random?: PlatformAdapter["random"]): string {
+  if (random) {
+    const bytes = random.bytes(16);
+    if (!(bytes instanceof Uint8Array) || bytes.byteLength !== 16) {
+      throw new TypeError("Platform random adapter must return exactly the requested number of bytes.");
+    }
+    return `gl_${Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("")}`;
+  }
   if (typeof globalThis.crypto?.randomUUID === "function") {
     return globalThis.crypto.randomUUID();
   }
-  return `gl_${Date.now().toString(36)}_${Math.random().toString(36).slice(2)}`;
+  throw new Error("Secure random UUID generation is unavailable; provide a platform random adapter.");
 }
 
 export class GameLink {
@@ -65,7 +72,7 @@ export class GameLink {
       throw new TypeError("playerName must not be empty.");
     }
     this.gameId = options.gameId;
-    this.playerId = createId();
+    this.playerId = createId(options.platformAdapter?.random);
     this.playerName = options.playerName ?? "Player";
     this.platformAdapter = options.platformAdapter
       ? assertPlatformAdapter(options.platformAdapter)
