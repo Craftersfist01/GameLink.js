@@ -359,6 +359,8 @@ test("replica stability API binds leases to the authenticated player and persist
   const roomId = randomUUID();
   const { app, httpUrl, url } = await start({ DATABASE_URL: process.env.TEST_DATABASE_URL, REPLICA_REGISTRY_SECRET: registrySecret });
   t.after(() => app.close());
+  const observer = await start({ DATABASE_URL: process.env.TEST_DATABASE_URL, REPLICA_REGISTRY_SECRET: registrySecret });
+  t.after(() => observer.app.close());
   const socket = new WebSocket(url, { origin });
   t.after(() => socket.close());
   await new Promise((resolve, reject) => { socket.once("open", resolve); socket.once("error", reject); });
@@ -443,6 +445,36 @@ test("replica stability API binds leases to the authenticated player and persist
     headers: { authorization: `Bearer ${token("replica-owner")}`, "x-gamelink-replica-registry-key": registrySecret }
   });
   assert.deepEqual((await afterLeave.json()).stableVector, {});
+
+  const autoRegistrationResponse = await fetch(`${base}/register`, {
+    method: "POST",
+    headers: playerAuth("replica-owner"),
+    body: JSON.stringify({ replicaId: "auto-leave-device" })
+  });
+  assert.equal(autoRegistrationResponse.status, 201);
+  const autoRegistration = await autoRegistrationResponse.json();
+  const autoSynchronized = await fetch(`${base}/synchronized`, {
+    method: "POST",
+    headers: auth("replica-owner"),
+    body: JSON.stringify({ replicaId: "auto-leave-device", sessionId: autoRegistration.sessionId, acknowledged: { "actor-b": 9 } })
+  });
+  assert.equal(autoSynchronized.status, 200);
+  const beforeSocketLeave = await fetch(`${observer.httpUrl}/api/games/${gameId}/rooms/${roomId}/replicas/stable-vector`, {
+    headers: { authorization: `Bearer ${token("replica-owner")}`, "x-gamelink-replica-registry-key": registrySecret }
+  });
+  assert.deepEqual((await beforeSocketLeave.json()).stableVector, { "actor-b": 9 });
+  const socketClosed = new Promise(resolve => socket.once("close", resolve));
+  socket.close();
+  await socketClosed;
+  let cleaned = false;
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const response = await fetch(`${observer.httpUrl}/api/games/${gameId}/rooms/${roomId}/replicas/stable-vector`, {
+      headers: { authorization: `Bearer ${token("replica-owner")}`, "x-gamelink-replica-registry-key": registrySecret }
+    });
+    if (Object.keys((await response.json()).stableVector).length === 0) { cleaned = true; break; }
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  assert.equal(cleaned, true, "signaling leave must remove the player's replica leases");
 
   const otherSocket = new WebSocket(url, { origin });
   t.after(() => otherSocket.close());
