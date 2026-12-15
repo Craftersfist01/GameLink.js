@@ -101,7 +101,6 @@ export class GameLink {
 
       if (this.destroyed) {
         await this.modules.destroy();
-        database.close();
         throw new Error("This GameLink instance was destroyed during initialization.");
       }
 
