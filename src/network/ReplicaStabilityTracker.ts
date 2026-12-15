@@ -129,6 +129,19 @@ export class ReplicaStabilityTracker {
     return Boolean(member);
   }
 
+  /** Remove every installation belonging to one authenticated player on room leave. */
+  unregisterOwner(replicaIdPrefix: string): number {
+    if (typeof replicaIdPrefix !== "string" || !/^[a-f0-9]{32}:$/.test(replicaIdPrefix)) {
+      throw new TypeError("replicaIdPrefix must be a server-derived owner namespace.");
+    }
+    const matches = [...this.members.keys()].filter(replicaId => replicaId.startsWith(replicaIdPrefix));
+    if (matches.length === 0) return 0;
+    if (this.epoch >= Number.MAX_SAFE_INTEGER) throw new RangeError("Replica membership epoch is exhausted.");
+    for (const replicaId of matches) this.members.delete(replicaId);
+    this.epoch += 1;
+    return matches.length;
+  }
+
   heartbeat(replicaId: string, sessionId: string): number {
     const member = this.requireMember(replicaId, sessionId);
     member.expiresAt = this.now() + this.leaseMs;
