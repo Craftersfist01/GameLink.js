@@ -111,6 +111,51 @@ describe("GameLink", () => {
     expect(game.modules.initializedIds).toEqual([]);
   });
 
+
+  it("injects a validated platform adapter into enabled module contexts", async () => {
+    const capabilities = {
+      runtime: "browser" as const,
+      secureContext: true,
+      features: {
+        webRTC: false,
+        indexedDB: false,
+        webCrypto: true,
+        broadcastChannel: false,
+        webSocket: false,
+        serviceWorker: false,
+        secureContext: true
+      }
+    };
+    const platformAdapter = {
+      id: "fake-browser",
+      runtime: "browser" as const,
+      capabilities,
+      clock: {
+        now: () => 10,
+        setTimeout: () => 1,
+        clearTimeout: () => undefined
+      },
+      random: { bytes: (length: number) => new Uint8Array(length) }
+    };
+    let receivedPlatform: unknown;
+    const game = new GameLink({
+      gameId: "adapter-game",
+      database: { adapter: "memory" },
+      platformAdapter,
+      enabledModules: ["adapter-check"],
+      moduleDefinitions: [{
+        id: "adapter-check",
+        initialize: context => { receivedPlatform = context.platformAdapter; }
+      }]
+    });
+
+    expect(game.platformAdapter).toBe(platformAdapter);
+    expect(game.capabilities).toBe(capabilities);
+    await game.init();
+    expect(receivedPlatform).toBe(platformAdapter);
+    await game.destroy();
+  });
+
   it("requires a gameId and rejects blank player names", () => {
     expect(() => new GameLink({ gameId: " " })).toThrow("gameId");
     expect(() => new GameLink({ gameId: "game", playerName: " " })).toThrow("playerName");
