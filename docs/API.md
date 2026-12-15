@@ -76,6 +76,47 @@ The registry rejects duplicate IDs, unknown dependencies, dependency cycles and 
 
 game.capabilities is an immutable snapshot detected at construction time. It reports the runtime kind and support for WebRTC, IndexedDB, WebCrypto, BroadcastChannel, WebSocket, Service Workers and secure contexts. Capability overrides are intended for tests and platform adapters; they do not polyfill missing browser APIs.
 
+## Platform adapter contracts
+
+Platform-specific code can be supplied through the optional platformAdapter option. The contract is deliberately independent of DOM, IndexedDB and WebRTC classes. It currently defines clock, secure randomness, optional key-value storage, optional peer transport and optional cryptographic operations.
+
+```ts
+import {
+  GameLink,
+  detectCapabilities,
+  type PlatformAdapter
+} from "@gamelink-js/core";
+
+const platform: PlatformAdapter = {
+  id: "custom-runtime",
+  runtime: "browser",
+  capabilities: detectCapabilities({ runtime: "browser" }),
+  clock: {
+    now: () => performance.now(),
+    setTimeout: (callback, delayMs) => globalThis.setTimeout(callback, delayMs),
+    clearTimeout: handle => globalThis.clearTimeout(handle as number)
+  },
+  random: {
+    bytes: length => globalThis.crypto.getRandomValues(new Uint8Array(length))
+  }
+};
+
+const game = new GameLink({
+  gameId: "my-game",
+  platformAdapter: platform
+});
+
+console.log(game.platformAdapter?.id);
+await game.init();
+await game.destroy();
+```
+
+The adapter is validated when GameLink is constructed. Its runtime must match the runtime in its capability snapshot, and clock and secure-random implementations are mandatory. Storage, transport and crypto adapters are optional. Modules receive the same adapter as context.platformAdapter and can use only the services they require.
+
+The random adapter is used to generate the local player ID. If no adapter is supplied, GameLink uses Web Crypto when available. It does not fall back to Math.random for identity generation.
+
+These interfaces are contracts, not complete platform implementations. Existing IndexedDB and WebRTC classes are not yet fully routed through the injected storage and transport interfaces. A custom adapter must not be assumed to replace those implementations until the relevant module is explicitly migrated and covered by conformance tests. In particular, transport reliability semantics and crypto key formats must remain consistent across adapters.
+
 ## Local database
 
 ```ts
