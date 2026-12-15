@@ -48,18 +48,20 @@ class BrowserIndexedDBStorage implements PlatformStorageAdapter {
   }
 
   async clear(): Promise<void> {
-    await this.run<void>("readwrite", store => {
-      const request = store.openCursor();
+    const database = await this.database();
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction("entries", "readwrite");
+      const request = transaction.objectStore("entries").openCursor();
       request.onsuccess = () => {
         const cursor = request.result;
         if (!cursor) return;
         if (typeof cursor.key === "string" && cursor.key.startsWith(this.prefix)) cursor.delete();
         cursor.continue();
       };
-      request.onerror = () => {
-        throw request.error ?? new Error("Browser storage cursor failed.");
-      };
-      return request as unknown as IDBRequest<void>;
+      request.onerror = () => reject(request.error ?? new Error("Browser storage cursor failed."));
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error ?? new Error("Browser storage transaction failed."));
+      transaction.onabort = () => reject(transaction.error ?? new Error("Browser storage transaction aborted."));
     });
   }
 
@@ -197,6 +199,7 @@ export function createBrowserPlatformAdapter(
   }
 
   const storageAvailable = options.storage !== false && capabilities.features.indexedDB;
+  const crypto = createCrypto();
   const adapter: PlatformAdapter = {
     id: capabilities.runtime,
     runtime: capabilities.runtime,
@@ -209,7 +212,7 @@ export function createBrowserPlatformAdapter(
         options.storageNamespace ?? "default"
       )
     } : {}),
-    ...(createCrypto() ? { crypto: createCrypto() } : {})
+    ...(crypto ? { crypto } : {})
   };
   return adapter;
 }
