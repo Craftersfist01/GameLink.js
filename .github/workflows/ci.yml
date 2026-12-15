@@ -56,6 +56,8 @@ jobs:
         run: npm test
       - name: Build library
         run: npm run build
+      - name: Install plain HTML example package
+        run: npm install --prefix examples/html --ignore-scripts
       - name: Package consumer smoke tests
         run: node --test tests/package-consumer.test.mjs
       - name: Backend integration tests
