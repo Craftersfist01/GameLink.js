@@ -61,3 +61,6 @@ CI is configured to exercise PostgreSQL 16 and Redis 7. A successful CI run is r
 
 
 - Shared `PairingInvite` helpers now create, serialize and validate versioned offer/answer QR/text payloads with player-ID checks, signal-role checks, size limits and a five-minute default expiry. The browser QR demo uses this shared format. Invites remain unauthenticated signaling payloads; they do not provide room discovery or identity verification.
+
+
+- `TransportRoom` supports opt-in automatic peer transport reconnect with bounded exponential backoff, reconnect lifecycle events, reuse of connection options and cancellation on peer/room removal. The adapter/application still owns replacement signaling; application-level state resynchronization remains required.

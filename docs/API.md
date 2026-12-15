@@ -735,3 +735,30 @@ const answerQrPayload = serializePairingInvite(response);
 Invites are versioned, size-limited, validate player IDs and signal roles, and expire after five minutes by default. Override the TTL with `ttlMs` when creating an invite; pass `now` to the parser for deterministic testing. The parser rejects expired invites before signaling is applied.
 
 **Security boundary:** an invite is only a transport for SDP/signaling data. It does not authenticate the sender, reserve a room, prevent a copied QR code from being reused before expiry, or bypass NAT/firewalls. Do not treat `fromPlayerId` as a verified identity. QR payloads should only be shared with the intended peer.
+
+
+### Optional automatic peer reconnect
+
+`TransportRoom` can retry a dropped transport connection when the adapter can negotiate a replacement. Reconnect is disabled unless explicitly enabled:
+
+```ts
+const room = new TransportRoom({
+  gameId: "my-game",
+  roomId: "room-123",
+  localPlayerId: "local-player",
+  transport,
+  reconnect: { enabled: true, maxAttempts: 5, initialDelayMs: 500, maxDelayMs: 15_000 }
+});
+
+room.on("peerreconnecting", ({ playerId, attempt, delayMs }) => {
+  console.log("Rejoining", playerId, attempt, delayMs);
+});
+room.on("peerreconnected", ({ playerId, attempt }) => {
+  console.log("Transport restored", playerId, attempt);
+});
+room.on("reconnectfailed", ({ playerId, attempt, error }) => {
+  console.warn("Reconnect attempt failed", playerId, attempt, error);
+});
+```
+
+The room retains membership while retries run. The adapter's `connect()` method must perform fresh signaling/negotiation. After the configured attempts are exhausted, the peer is removed. `removePeer()` and `close()` cancel pending retries. Reconnection restores transport only: the game must resynchronize its state or load a fresh snapshot before trusting the peer's gameplay state.

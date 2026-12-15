@@ -821,8 +821,8 @@ GameLink.js erfüllt das Ziel eines universellen Multiplayer- und Game-Backend-S
 - [x] `TransportRoom` connects peers through an injected `PlatformTransportAdapter`.
 - [x] Membership limits, duplicate prevention, join/ready/state/leave events and graceful cleanup.
 - [x] Room-scoped message framing, sender/delivery validation, direct send and partial-failure broadcast.
-- [ ] Room discovery, invite codes/links, QR signaling workflow and host migration.
-- [ ] Reconnect policy integrated with room membership and peer replacement.
+- [~] Versioned QR/text offer-answer payloads exist; room discovery, invitation authentication/consumption and host migration remain open.
+- [x] Opt-in reconnect policy integrated with room membership and peer replacement; application-level state resynchronization remains required.
 
 
 ### Validated QR Pairing Payloads (15.12.2026)
@@ -833,3 +833,12 @@ GameLink.js erfüllt das Ziel eines universellen Multiplayer- und Game-Backend-S
 - [x] QR demo uses the shared parser/serializer instead of a private envelope.
 - [ ] Optional one-time invitation authentication/consumption must be backed by an explicit trusted service or a separately designed peer challenge; QR alone is not identity proof.
 - [ ] Full room discovery and automatic invite-link signaling remain open.
+
+
+### TransportRoom reconnect (15.12.2026)
+
+- [x] Opt-in reconnect policy on `TransportRoom`, disabled by default.
+- [x] Bounded exponential backoff and maximum-attempt handling.
+- [x] Retain room membership during retries; emit reconnecting/reconnected/failed events.
+- [x] Cancel pending retries when a peer is removed or the room closes.
+- [ ] Application-level state/snapshot resynchronization after transport replacement.

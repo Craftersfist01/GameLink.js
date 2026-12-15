@@ -594,3 +594,6 @@ The optional `TransportRoom` manages peer membership and room-scoped messages th
 
 
 The QR pairing demo uses the shared `PairingInvite` format: versioned offer/answer payloads, size validation and a five-minute default expiry. QR exchange remains manual signaling, not identity authentication or a NAT bypass.
+
+
+Automatic peer reconnect is optional on `TransportRoom` and delegates replacement negotiation to the configured transport adapter. It is disabled by default; applications must opt in and resynchronize game state after a replacement connection.
