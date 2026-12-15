@@ -98,6 +98,9 @@ export class Ed25519FrameKeyring {
       if (!entry || typeof entry !== "object") throw new TypeError("Invalid trusted public key entry.");
       validKeyId(entry.keyId);
       if (imported.has(entry.keyId)) throw new TypeError("Duplicate trusted key ID.");
+      if (typeof entry.publicKeySpki !== "string" || entry.publicKeySpki.length > 2048) {
+        throw new TypeError("Trusted public key must be a bounded base64url SPKI string.");
+      }
       const bytes = fromBase64Url(entry.publicKeySpki);
       const key = await globalThis.crypto.subtle.importKey("spki", toArrayBuffer(bytes), ED25519, true, ["verify"]);
       imported.set(entry.keyId, key);
