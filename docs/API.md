@@ -765,7 +765,7 @@ The room retains membership while retries run. The adapter's `connect()` method 
 
 ## Optional public room discovery
 
-The reference signaling backend can list active rooms that the first player explicitly marks as discoverable when joining. Discovery is opt-in; rooms remain private by default. The directory is authenticated and returns only room metadata, never signaling payloads or player tokens.
+The reference signaling backend can list active rooms that the first player explicitly marks as discoverable when joining. Discovery is opt-in; rooms are unlisted by default. The directory is authenticated and returns only room metadata, never signaling payloads or player tokens.
 
 ```ts
 // Host: mark the room as visible when sending the signaling join message.
@@ -792,6 +792,6 @@ const rooms = await discoverRooms({
 // Select a room and join its roomId using the normal authenticated signaling join.
 ```
 
-`GET /api/games/:gameId/rooms` requires a valid bearer player token. It returns `rooms` with `gameId`, `roomId`, `playerCount`, `maxPlayers` and an optional `name`; `limit` is 1–50 (default 50). The first player to create a room determines whether it is discoverable and its display name. Later joiners cannot change that setting. Private rooms are omitted. Discovery returns only currently live rooms and is backed by the local hub or the optional Redis directory across backend instances. The Redis directory removes stale members whose server lease has expired.
+`GET /api/games/:gameId/rooms` requires a valid bearer player token. It returns `rooms` with `gameId`, `roomId`, `playerCount`, `maxPlayers` and an optional `name`; `limit` is 1–50 (default 50). The first player to create a room determines whether it is discoverable and its display name. Later joiners cannot change that setting. Unlisted rooms are omitted. Discovery returns only currently live rooms and is backed by the local hub or the optional Redis directory across backend instances. The Redis directory removes stale members whose server lease has expired.
 
-This directory is not matchmaking, authorization to enter a room, or a reservation. The normal authenticated join still enforces room capacity and player uniqueness. Applications should treat the list as a changing snapshot and handle a room becoming full or disappearing between discovery and join. Without the optional signaling backend, no global discovery service is started; local QR/link pairing remains available.
+This directory is not matchmaking, authorization to enter a room, or a reservation. The discoverable flag controls directory visibility only: an unlisted room is not access-controlled, and any authenticated player who knows its roomId can still attempt to join. Room-secret/invite-token admission is not implemented yet. The normal authenticated join still enforces room capacity and player uniqueness. Applications should treat the list as a changing snapshot and handle a room becoming full or disappearing between discovery and join. Without the optional signaling backend, no global discovery service is started; local QR/link pairing remains available.
