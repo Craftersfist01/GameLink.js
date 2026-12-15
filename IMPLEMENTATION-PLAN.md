@@ -58,7 +58,7 @@ Status-Legende: `[x]` umgesetzt bzw. dokumentiert, `[ ]` offen. Ein Haken bedeut
 - [x] Backend-only Helper für vertrauenswürdige Synchronisierungs- und Watermark-Endpunkte ergänzen.
 - [x] Verifier-State um aktive Manifest-Public-Keys ergänzen und Restore nach Neustart testen.
 - [x] Installations- und HTML-Beispiel dokumentieren.
-- [ ] Den HTML-Beispielpfad nach einem echten Paketinstallations- und Build-Test verifizieren (der Paket-Consumer-Test prüft derzeit die Artefakte, aber nicht das Beispiel in einem separaten Projekt).
+- [x] Den HTML-Beispielpfad nach einem echten lokalen Paketinstallations- und Build-Test verifizieren.
 - [x] Automatisierten Consumer-Test ergänzen: ESM-/CommonJS-Importe, IIFE-Global und npm-Pack-Inhalt prüfen.
 - [ ] Paket mit `npm pack` prüfen: enthaltene Dateien, Typdefinitionen, Exports und Dateigrößen.
 - [ ] npm-Veröffentlichung vorbereiten, sobald API und Paketname freigegeben sind.
