@@ -180,6 +180,7 @@ export function createBackendServer({ env = process.env, logger = console } = {}
   let rulesPromise;
   let initialization;
   const snapshotSubscribers = new Map();
+  const keyManifestSubscribers = new Map();
   let unsubscribeClusterSnapshots;
 
   function roomEventKey(gameId, roomId) {
@@ -205,6 +206,29 @@ export function createBackendServer({ env = process.env, logger = console } = {}
     if (cluster?.publishSnapshot) {
       try { await cluster.publishSnapshot({ gameId, roomId, snapshot }); }
       catch (error) { logger.error?.("[GameLink snapshot publish]", error); }
+    }
+  }
+
+  
+  function writeKeyManifestEvent(subscriber, envelope) {
+    if (subscriber.closed || envelope.manifest.sequence <= subscriber.lastSequence) return;
+    subscriber.lastSequence = envelope.manifest.sequence;
+    subscriber.response.write("id: " + envelope.manifest.sequence + "\nevent: key-manifest\ndata: " + JSON.stringify(envelope) + "\n\n");
+  }
+
+  function broadcastKeyManifest(playerId, envelope) {
+    const subscribers = keyManifestSubscribers.get(playerId) ?? [];
+    for (const subscriber of subscribers) {
+      if (!subscriber.ready) subscriber.pending.push(envelope);
+      else writeKeyManifestEvent(subscriber, envelope);
+    }
+  }
+
+  async function publishKeyManifest(playerId, envelope) {
+    broadcastKeyManifest(playerId, envelope);
+    if (cluster?.publishKeyManifest) {
+      try { await cluster.publishKeyManifest({ playerId, envelope }); }
+      catch (error) { logger.error?.("[GameLink key manifest publish]", error); }
     }
   }
 
@@ -238,6 +262,8 @@ export function createBackendServer({ env = process.env, logger = console } = {}
         unsubscribeClusterSnapshots = cluster.subscribe(event => {
           if (event.kind === "snapshot" && event.gameId && event.roomId && event.snapshot) {
             broadcastSnapshot(event.gameId, event.roomId, event.snapshot);
+          } else if (event.kind === "key-manifest" && event.playerId && event.envelope) {
+            broadcastKeyManifest(event.playerId, event.envelope);
           }
         });
       }
@@ -376,9 +402,10 @@ export function createBackendServer({ env = process.env, logger = console } = {}
       return;
     }
 
+    const publicManifestEventsMatch = /^\/api\/players\/([^/]+)\/key-manifest\/events$/.exec(request.url || "");
     const publicManifestMatch = /^\/api\/players\/([^/]+)\/key-manifest$/.exec(request.url || "");
     const ownManifestMatch = /^\/api\/me\/key-manifest(?:\/([^/]+))?$/.exec(request.url || "");
-    if (publicManifestMatch || ownManifestMatch) {
+    if (publicManifestMatch || publicManifestEventsMatch || ownManifestMatch) {
       const bearer = /^Bearer (.+)$/.exec(request.headers.authorization || "");
       if (!bearer) { sendJson(response, 401, { error: "Bearer token required." }, origin); return; }
       let identity;
@@ -399,9 +426,45 @@ export function createBackendServer({ env = process.env, logger = console } = {}
         }
       }
       try {
-        if (publicManifestMatch && request.method === "GET") {
-          const playerId = decodeURIComponent(publicManifestMatch[1]);
+        if ((publicManifestMatch || publicManifestEventsMatch) && request.method === "GET") {
+          const playerId = decodeURIComponent((publicManifestMatch || publicManifestEventsMatch)[1]);
           if (!validRouteId(playerId)) { sendJson(response, 400, { error: "Invalid player ID." }, origin); return; }
+          if (publicManifestEventsMatch) {
+            const subscriber = { response, ready: false, pending: [], lastSequence: -1, closed: false };
+            const subscribers = keyManifestSubscribers.get(playerId) ?? new Set();
+            if (subscribers.size >= 100) { sendJson(response, 429, { error: "Too many key manifest subscribers." }, origin); return; }
+            subscribers.add(subscriber);
+            keyManifestSubscribers.set(playerId, subscribers);
+            let keepAlive;
+            const cleanup = () => {
+              if (subscriber.closed) return;
+              subscriber.closed = true;
+              if (keepAlive) clearInterval(keepAlive);
+              subscribers.delete(subscriber);
+              if (subscribers.size === 0) keyManifestSubscribers.delete(playerId);
+            };
+            response.on("close", cleanup);
+            response.writeHead(200, {
+              "content-type": "text/event-stream; charset=utf-8",
+              "cache-control": "no-cache, no-transform",
+              connection: "keep-alive",
+              "x-accel-buffering": "no",
+              ...(origin ? { "access-control-allow-origin": origin, vary: "Origin" } : {})
+            });
+            response.write("retry: 2000\\n\\n");
+            keepAlive = setInterval(() => {
+              if (!subscriber.closed) response.write(": keep-alive\\n\\n");
+            }, 20_000);
+            keepAlive.unref?.();
+            const current = await keyManifestStore.get(playerId);
+            if (!current) { response.end(); return; }
+            if (subscriber.closed) return;
+            writeKeyManifestEvent(subscriber, current);
+            subscriber.ready = true;
+            for (const pending of subscriber.pending) writeKeyManifestEvent(subscriber, pending);
+            subscriber.pending.length = 0;
+            return;
+          }
           const envelope = await keyManifestStore.get(playerId);
           if (!envelope) { sendJson(response, 404, { error: "No key manifest exists for this player." }, origin); return; }
           sendJson(response, 200, envelope, origin);
@@ -410,12 +473,14 @@ export function createBackendServer({ env = process.env, logger = console } = {}
         if (ownManifestMatch && !ownManifestMatch[1] && request.method === "POST") {
           const body = await readJsonBody(request, config.maxApiBodyBytes);
           const envelope = await keyManifestStore.publish(identity.playerId, body.keyId, body.publicKeySpki);
+          await publishKeyManifest(identity.playerId, envelope);
           sendJson(response, 200, envelope, origin);
           return;
         }
         if (ownManifestMatch && ownManifestMatch[1] && request.method === "DELETE") {
           const keyId = decodeURIComponent(ownManifestMatch[1]);
           const envelope = await keyManifestStore.revoke(identity.playerId, keyId);
+          await publishKeyManifest(identity.playerId, envelope);
           sendJson(response, 200, envelope, origin);
           return;
         }
@@ -689,6 +754,10 @@ export function createBackendServer({ env = process.env, logger = console } = {}
         for (const subscriber of subscribers) subscriber.response.end();
       }
       snapshotSubscribers.clear();
+      for (const subscribers of keyManifestSubscribers.values()) {
+        for (const subscriber of subscribers) subscriber.response.end();
+      }
+      keyManifestSubscribers.clear();
       if (hub) await hub.close();
       else if (cluster) await cluster.close();
       for (const ws of sockets) ws.terminate();
