@@ -163,7 +163,15 @@ export class ModuleRegistry<TContext extends GameLinkModuleContext = GameLinkMod
       }
       this.state = "initialized";
     } catch (error) {
-      await this.cleanupInitialized();
+      for (const entry of this.modules.values()) {
+        if (entry.state === "initializing") entry.state = "registered";
+      }
+      try {
+        await this.cleanupInitialized();
+      } catch (cleanupError) {
+        this.state = "idle";
+        throw new AggregateError([error, cleanupError], "Module initialization failed and rollback was incomplete.");
+      }
       this.state = "idle";
       throw error;
     }
