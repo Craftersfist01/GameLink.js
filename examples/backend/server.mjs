@@ -495,7 +495,7 @@ export function createBackendServer({ env = process.env, logger = console } = {}
       return;
     }
 
-    const match = /^\/api\/games\/([^/]+)\/rooms\/([^/]+)\/(snapshot|operations|events|replicas\/(?:register|heartbeat|synchronized|acknowledge|stable-vector))$/.exec(request.url || "");
+    const match = /^\/api\/games\/([^/]+)\/rooms\/([^/]+)\/(snapshot|operations|events|replicas\/(?:register|unregister|heartbeat|synchronized|acknowledge|stable-vector))$/.exec(request.url || "");
     if (!match) { sendJson(response, 404, { error: "Not found." }); return; }
     let gameId;
     let roomId;
