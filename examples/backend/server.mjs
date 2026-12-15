@@ -487,6 +487,7 @@ export function createBackendServer({ env = process.env, logger = console } = {}
             keepAlive.unref?.();
             const current = await keyManifestStore.get(playerId);
             if (!current) { response.end(); return; }
+            await publishKeyManifest(playerId, current);
             if (subscriber.closed) return;
             writeKeyManifestEvent(subscriber, current);
             subscriber.ready = true;
@@ -496,6 +497,7 @@ export function createBackendServer({ env = process.env, logger = console } = {}
           }
           const envelope = await keyManifestStore.get(playerId);
           if (!envelope) { sendJson(response, 404, { error: "No key manifest exists for this player." }, origin); return; }
+          await publishKeyManifest(playerId, envelope);
           sendJson(response, 200, envelope, origin);
           return;
         }
