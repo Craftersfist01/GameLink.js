@@ -43,7 +43,16 @@ Restore is destructive and requires an explicit confirmation:
 CONFIRM_RESTORE=YES sh deploy/scripts/restore-postgres.sh backups/gamelink-YYYYMMDDTHHMMSSZ.dump
 ```
 
-Test restore regularly in a separate environment. For production, schedule backups with cron/systemd or your orchestration platform and alert on backup failures and age. For unattended encrypted off-site backups, install `age` and `rclone` on the Docker host, configure an rclone remote, and add these values to the root `.env`:
+Test restore regularly in a separate environment. For production, schedule backups with cron/systemd or your orchestration platform and alert on backup failures and age.
+
+To restore an encrypted off-site artifact, place the matching age identity on the restore host (not on the backup host), then run:
+
+```sh
+CONFIRM_RESTORE=YES AGE_IDENTITY_FILE=/secure/age-identity.txt \
+  bash deploy/scripts/restore-postgres-offsite.sh backups/gamelink-YYYYMMDDTHHMMSSZ.dump.age
+```
+
+The helper decrypts into a mode-700 temporary directory, invokes the existing destructive restore script, and removes the plaintext dump on exit. Keep the age identity offline or in a separate secret manager; losing it makes the encrypted backups unrecoverable. For unattended encrypted off-site backups, install `age` and `rclone` on the Docker host, configure an rclone remote, and add these values to the root `.env`:
 
 ```dotenv
 AGE_RECIPIENT=age1...
