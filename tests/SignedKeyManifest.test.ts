@@ -173,6 +173,35 @@ describe("SignedKeyManifestVerifier", () => {
     await expect(restarted.apply(await authority.sign(manifest), now)).rejects.toThrow("rollback");
   });
 
+  it("rehydrates active keys once from legacy verifier state without resetting its sequence", async () => {
+    const authority = await SignedKeyManifestAuthority.generate();
+    const alice = await Ed25519FrameKeyring.generate("alice", "legacy-key");
+    const bob = await Ed25519FrameKeyring.generate("bob", "bob-key");
+    const verifier = await SignedKeyManifestVerifier.create(authority.publicKeySpki, bob.keyring);
+    const legacyState = {
+      version: 1 as const,
+      players: { alice: { sequence: 4, revokedKeyIds: [] as string[] } }
+    };
+    await verifier.restoreState(legacyState);
+    expect(verifier.exportState().players.alice.trustedKeys).toBeUndefined();
+
+    const now = 1_000_000;
+    const manifest = await authority.sign({
+      version: 1 as const,
+      playerId: "alice",
+      sequence: 4,
+      issuedAt: now - 1000,
+      expiresAt: now + 60_000,
+      keys: [{ keyId: "legacy-key", publicKeySpki: alice.publicKeySpki }],
+      revokedKeyIds: []
+    });
+    await verifier.apply(manifest, now);
+    expect(await bob.keyring.verifyPayload("alice", "legacy-frame", await alice.keyring.signPayload("legacy-frame"))).toBe(true);
+    expect(verifier.exportState().players.alice.trustedKeys).toEqual([
+      { keyId: "legacy-key", publicKeySpki: alice.publicKeySpki }
+    ]);
+  });
+
   it("does not allow a revoked key ID to be reintroduced", async () => {
     const authority = await SignedKeyManifestAuthority.generate();
     const alice = await Ed25519FrameKeyring.generate("alice", "key-1");
