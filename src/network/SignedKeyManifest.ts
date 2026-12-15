@@ -74,7 +74,9 @@ function validateManifest(manifest: SignedKeyManifest): void {
   const ids = new Set<string>();
   for (const entry of manifest.keys) {
     if (!entry || typeof entry.keyId !== "string" || !/^[a-zA-Z0-9._-]{1,64}$/.test(entry.keyId)
-      || typeof entry.publicKeySpki !== "string" || !entry.publicKeySpki) throw new TypeError("Invalid manifest key entry.");
+      || typeof entry.publicKeySpki !== "string" || !entry.publicKeySpki || entry.publicKeySpki.length > 2048) {
+      throw new TypeError("Invalid manifest key entry.");
+    }
     if (ids.has(entry.keyId)) throw new TypeError("Duplicate key ID in manifest.");
     ids.add(entry.keyId);
   }
@@ -211,7 +213,8 @@ export class SignedKeyManifestVerifier {
       const keyIds = new Set<string>();
       for (const entry of trustedKeys) {
         if (!entry || typeof entry.keyId !== "string" || !/^[a-zA-Z0-9._-]{1,64}$/.test(entry.keyId)
-          || typeof entry.publicKeySpki !== "string" || !/^[a-zA-Z0-9_-]+$/.test(entry.publicKeySpki)
+          || typeof entry.publicKeySpki !== "string" || entry.publicKeySpki.length > 2048
+          || !/^[a-zA-Z0-9_-]+$/.test(entry.publicKeySpki)
           || keyIds.has(entry.keyId) || revoked.has(entry.keyId)) {
           throw new TypeError("Invalid or revoked trusted key in verifier state.");
         }
