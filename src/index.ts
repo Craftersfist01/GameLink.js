@@ -90,6 +90,8 @@ export type {
   ScoreboardEvents
 } from "./services/GameServices";
 
+export { discoverRooms, RoomDiscoveryError } from "./network/RoomDiscovery";
+export type { DiscoverRoomsOptions } from "./network/RoomDiscovery";
 export { SignalingHub } from "./server/SignalingHub";
 export type {
   SignalingHubOptions,
