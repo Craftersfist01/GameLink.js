@@ -279,6 +279,7 @@ export class SignalingHub {
       this.reject(client, "Room invite mode does not match the room's admission policy.", 1008); return;
     }
     if (room?.inviteOnly && (room.inviteExpiresAt === undefined || room.inviteExpiresAt <= Date.now()
+      || room.inviteExpiresAt !== metadata.inviteExpiresAt
       || room.roomSecretHash !== metadata.roomSecretHash)) {
       this.reject(client, "Room invite is invalid or expired.", 1008); return;
     }
