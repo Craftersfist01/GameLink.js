@@ -106,8 +106,9 @@ describe("WebRTC platform transport adapter", () => {
     const adapter = createWebRTCTransportAdapter(async () => peerAsConnection(peer), { readyTimeoutMs: 25 });
     const connecting = adapter.connect({ peerId: "remote-player" });
     await Promise.resolve();
+    const rejection = expect(connecting).rejects.toThrow("Timed out waiting");
     await vi.advanceTimersByTimeAsync(25);
-    await expect(connecting).rejects.toThrow("Timed out waiting");
+    await rejection;
     vi.useRealTimers();
 
     expect(() => createWebRTCTransportAdapter(async () => peerAsConnection(peer), { readyTimeoutMs: 0 }))
