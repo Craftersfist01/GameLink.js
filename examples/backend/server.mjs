@@ -181,10 +181,25 @@ export function createBackendServer({ env = process.env, logger = console } = {}
   let initialization;
   const snapshotSubscribers = new Map();
   const keyManifestSubscribers = new Map();
+  const localRoomMembers = new Map();
   let unsubscribeClusterSnapshots;
 
   function roomEventKey(gameId, roomId) {
     return createHash("sha256").update(JSON.stringify([gameId, roomId])).digest("hex");
+  }
+
+  function trackLocalRoomMember(context, joined) {
+    const key = roomEventKey(context.gameId, context.roomId);
+    const members = localRoomMembers.get(key) ?? new Set();
+    if (joined) members.add(context.playerId);
+    else members.delete(context.playerId);
+    if (members.size === 0) localRoomMembers.delete(key);
+    else localRoomMembers.set(key, members);
+  }
+
+  async function isRoomMember(gameId, roomId, playerId) {
+    if (cluster?.isMember) return cluster.isMember({ gameId, roomId }, playerId);
+    return localRoomMembers.get(roomEventKey(gameId, roomId))?.has(playerId) ?? false;
   }
 
   function writeSnapshotEvent(subscriber, snapshot) {
@@ -268,8 +283,8 @@ export function createBackendServer({ env = process.env, logger = console } = {}
         });
       }
       hub.on("error", event => logger.error?.("[GameLink signaling]", event.error));
-      hub.on("join", context => logger.info?.("[GameLink join]", context.gameId, context.roomId, context.playerId));
-      hub.on("leave", context => logger.info?.("[GameLink leave]", context.gameId, context.roomId, context.playerId));
+      hub.on("join", context => { trackLocalRoomMember(context, true); logger.info?.("[GameLink join]", context.gameId, context.roomId, context.playerId); });
+      hub.on("leave", context => { trackLocalRoomMember(context, false); logger.info?.("[GameLink leave]", context.gameId, context.roomId, context.playerId); });
     })();
     try { await initialization; } catch (error) { initialization = undefined; throw error; }
   }
@@ -515,17 +530,20 @@ export function createBackendServer({ env = process.env, logger = console } = {}
     catch { sendJson(response, 401, { error: "Authentication failed." }, origin); return; }
 
     if (match[3].startsWith("replicas/")) {
-      const expected = Buffer.from(config.replicaRegistrySecret, "utf8");
-      const provided = Buffer.from(
-        typeof request.headers["x-gamelink-replica-registry-key"] === "string"
-          ? request.headers["x-gamelink-replica-registry-key"] : "",
-        "utf8"
-      );
-      if (expected.length < 32 || provided.length !== expected.length || !timingSafeEqual(provided, expected)) {
-        sendJson(response, config.replicaRegistrySecret ? 403 : 503, {
-          error: config.replicaRegistrySecret ? "Replica registry service authentication failed." : "Replica registry API is disabled."
-        }, origin);
-        return;
+      const action = match[3].slice("replicas/".length);
+      if (["synchronized", "acknowledge", "stable-vector"].includes(action)) {
+        const expected = Buffer.from(config.replicaRegistrySecret, "utf8");
+        const provided = Buffer.from(
+          typeof request.headers["x-gamelink-replica-registry-key"] === "string"
+            ? request.headers["x-gamelink-replica-registry-key"] : "",
+          "utf8"
+        );
+        if (expected.length < 32 || provided.length !== expected.length || !timingSafeEqual(provided, expected)) {
+          sendJson(response, config.replicaRegistrySecret ? 403 : 503, {
+            error: config.replicaRegistrySecret ? "Replica registry service authentication failed." : "Replica registry service actions are disabled."
+          }, origin);
+          return;
+        }
       }
     }
 
@@ -547,6 +565,11 @@ export function createBackendServer({ env = process.env, logger = console } = {}
           return;
         }
         const action = match[3].slice("replicas/".length);
+        if (["register", "heartbeat", "synchronized", "acknowledge"].includes(action)
+          && !(await isRoomMember(gameId, roomId, identity.playerId))) {
+          sendJson(response, 403, { error: "Player must be an active member of this game room." }, origin);
+          return;
+        }
         if (action === "stable-vector" && request.method === "GET") {
           const stableVector = await replicaStabilityStore.getStableVector(gameId, roomId);
           sendJson(response, 200, { stableVector }, origin);
