@@ -66,6 +66,7 @@ describe("ReplicaStabilityClient", () => {
     });
     const first = client.start();
     const second = client.start();
+    await Promise.resolve();
     expect(fetcher).toHaveBeenCalledTimes(1);
     release(json({ replicaId: "device-a", sessionId: "session-secret-123456789", epoch: 1, requiresSnapshot: true }, 201));
     expect(await first).toEqual(await second);
