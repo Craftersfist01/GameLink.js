@@ -1,12 +1,27 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createHmac, randomUUID } from "node:crypto";
+import { createHmac, randomUUID, generateKeyPairSync, verify as verifySignature } from "node:crypto";
 import { WebSocket } from "ws";
 import { createBackendServer, createCoturnIceServers, verifyPlayerToken } from "./server.mjs";
 
 const secret = "test-secret-with-at-least-thirty-two-bytes";
 const origin = "http://localhost:3000";
 const registrySecret = "replica-registry-service-secret-at-least-32-bytes";
+
+function canonical(value) {
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) return "[" + value.map(canonical).join(",") + "]";
+  return "{" + Object.keys(value).sort().map(key => JSON.stringify(key) + ":" + canonical(value[key])).join(",") + "}";
+}
+
+function manifestAuthorityEnv() {
+  const pair = generateKeyPairSync("ed25519");
+  return {
+    GAMELINK_MANIFEST_PRIVATE_KEY: pair.privateKey.export({ format: "der", type: "pkcs8" }).toString("base64url"),
+    GAMELINK_MANIFEST_PUBLIC_KEY: pair.publicKey.export({ format: "der", type: "spki" }).toString("base64url"),
+    publicKey: pair.publicKey
+  };
+}
 
 function token(sub, exp = Math.floor(Date.now() / 1000) + 60) {
   const payload = Buffer.from(JSON.stringify({ sub, exp })).toString("base64url");
@@ -94,6 +109,78 @@ test("metrics endpoint requires a long bearer token and emits Prometheus metrics
   const body = await response.text();
   assert.match(body, /gamelink_backend_up 1/);
   assert.ok(body.includes('gamelink_http_requests_total{method="GET",route="/metrics",status="401"} 1'));
+});
+
+
+test("signed key manifest service requires both authority keys and PostgreSQL", () => {
+  assert.throws(() => createBackendServer({
+    env: { GAMELINK_TOKEN_SECRET: secret, ALLOWED_ORIGINS: origin, GAMELINK_MANIFEST_PRIVATE_KEY: "private-only" }
+  }), /must be configured together/);
+  const authority = manifestAuthorityEnv();
+  assert.throws(() => createBackendServer({
+    env: {
+      GAMELINK_TOKEN_SECRET: secret,
+      ALLOWED_ORIGINS: origin,
+      GAMELINK_MANIFEST_PRIVATE_KEY: authority.GAMELINK_MANIFEST_PRIVATE_KEY,
+      GAMELINK_MANIFEST_PUBLIC_KEY: authority.GAMELINK_MANIFEST_PUBLIC_KEY
+    }
+  }), /DATABASE_URL is required/);
+});
+
+test("authenticated key manifest API publishes, serves and revokes signed public keys", {
+  skip: !process.env.TEST_DATABASE_URL
+}, async t => {
+  const authority = manifestAuthorityEnv();
+  const playerId = "manifest-" + randomUUID();
+  const { app, httpUrl } = await start({
+    DATABASE_URL: process.env.TEST_DATABASE_URL,
+    GAMELINK_MANIFEST_PRIVATE_KEY: authority.GAMELINK_MANIFEST_PRIVATE_KEY,
+    GAMELINK_MANIFEST_PUBLIC_KEY: authority.GAMELINK_MANIFEST_PUBLIC_KEY
+  });
+  t.after(() => app.close());
+  const frameKey = generateKeyPairSync("ed25519");
+  const publicKeySpki = frameKey.publicKey.export({ format: "der", type: "spki" }).toString("base64url");
+  const publish = await fetch(`${httpUrl}/api/me/key-manifest`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token(playerId)}`, "content-type": "application/json" },
+    body: JSON.stringify({ keyId: "device-key-1", publicKeySpki })
+  });
+  assert.equal(publish.status, 200);
+  const envelope = await publish.json();
+  assert.equal(envelope.manifest.playerId, playerId);
+  assert.equal(envelope.manifest.sequence, 1);
+  assert.equal(envelope.manifest.keys.length, 1);
+  assert.equal(verifySignature(
+    null, Buffer.from(canonical(envelope.manifest)), authority.publicKey, Buffer.from(envelope.signature, "base64url")
+  ), true);
+
+  const read = await fetch(`${httpUrl}/api/players/${playerId}/key-manifest`, {
+    headers: { authorization: `Bearer ${token("another-player")}` }
+  });
+  assert.equal(read.status, 200);
+  assert.deepEqual(await read.json(), envelope);
+
+  const stolen = await fetch(`${httpUrl}/api/me/key-manifest/device-key-1`, {
+    method: "DELETE",
+    headers: { authorization: `Bearer ${token("another-player")}` }
+  });
+  assert.equal(stolen.status, 200);
+  const revoked = await stolen.json();
+  assert.equal(revoked.manifest.playerId, "another-player");
+  assert.deepEqual(revoked.manifest.revokedKeyIds, []);
+
+  const revoke = await fetch(`${httpUrl}/api/me/key-manifest/device-key-1`, {
+    method: "DELETE",
+    headers: { authorization: `Bearer ${token(playerId)}` }
+  });
+  assert.equal(revoke.status, 200);
+  const revokedEnvelope = await revoke.json();
+  assert.equal(revokedEnvelope.manifest.sequence, 2);
+  assert.deepEqual(revokedEnvelope.manifest.keys, []);
+  assert.deepEqual(revokedEnvelope.manifest.revokedKeyIds, ["device-key-1"]);
+  assert.equal(verifySignature(
+    null, Buffer.from(canonical(revokedEnvelope.manifest)), authority.publicKey, Buffer.from(revokedEnvelope.signature, "base64url")
+  ), true);
 });
 
 test("metrics configuration requires a strong bearer token", () => {
