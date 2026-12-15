@@ -71,3 +71,11 @@ CI is configured to exercise PostgreSQL 16 and Redis 7. A successful CI run is r
 - Discovery is an authenticated, bounded HTTP read and is not a reservation. The signaling join remains the authoritative capacity/uniqueness check. Any authenticated player who knows an unlisted roomId can still attempt to join; room-secret/invite-token admission remains open.
 - Redis directory entries are leased to active backend instances and stale server memberships are pruned during discovery.
 - The SDK still does not provide a complete high-level Lobby/Room client, invite-code lifecycle, lock/unlock controls, or host migration.
+
+
+## Invite-only admission boundaries
+
+- `createRoomInvite()` creates a 256-bit secret and a maximum seven-day expiry; the URL helper stores the payload in the fragment.
+- The signaling backend hashes the secret with SHA-256 and validates it on every join. Redis-backed admission enforces the same secret and exact expiry across instances.
+- Invite links are reusable until expiration. One-time consumption, revocation/rotation and a complete hosted join-page UI remain future work.
+- Player authentication remains application-owned; the room secret is an additional room-level admission credential, not a player identity.
