@@ -100,6 +100,29 @@ describe("SignalingClient", () => {
     expect(socket.readyState).toBe(3);
   });
 
+  it("sends invite-only room credentials when joining", async () => {
+    const socket = new FakeSocket();
+    const expiresAt = Date.now() + 60_000;
+    const secret = "f".repeat(64);
+    const client = new SignalingClient({
+      url: "wss://backend.example/signaling",
+      gameId: "game", roomId: "private-room", token: "token",
+      inviteOnly: true, roomSecret: secret, inviteExpiresAt: expiresAt,
+      createWebSocket: () => socket
+    });
+    const connecting = client.connect();
+    socket.open();
+    expect(JSON.parse(socket.sent[0])).toMatchObject({
+      inviteOnly: true, roomSecret: secret, inviteExpiresAt: expiresAt
+    });
+    socket.receive({
+      type: "joined", gameId: "game", roomId: "private-room",
+      playerId: "host", peers: [], iceServers: []
+    });
+    await connecting;
+    client.close();
+  });
+
   it("rejects authentication failures and signals outside the configured room", async () => {
     const socket = new FakeSocket();
     const client = new SignalingClient({
