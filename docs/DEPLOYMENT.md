@@ -43,3 +43,24 @@ The SDK provides `Ed25519FrameKeyring` as a signing and verification helper. Gen
 
 
 For a public-facing deployment with automatic HTTPS via Caddy and an optional coturn profile, see the more complete [deploy/README.md](../deploy/README.md). The root-level Compose stack is intended as a minimal backend/PostgreSQL/Redis reference.
+
+
+## Signed public-key manifests
+
+Set matching `GAMELINK_MANIFEST_PRIVATE_KEY` and `GAMELINK_MANIFEST_PUBLIC_KEY` values in the backend secret environment to enable the PostgreSQL-backed manifest service. Values are base64url-encoded DER: PKCS#8 private key and SPKI public key. The server verifies that the pair matches during startup. Keep the private key in a secret manager and provide it only to trusted backend instances.
+
+Authenticated endpoints:
+- `POST /api/me/key-manifest` publishes a player's public key using JSON `{ "keyId": "...", "publicKeySpki": "..." }`.
+- `DELETE /api/me/key-manifest/:keyId` revokes one of that player's active keys.
+- `GET /api/players/:playerId/key-manifest` returns the signed manifest.
+- `GET /api/players/:playerId/key-manifest/events` streams updates; Redis Pub/Sub distributes updates across instances when configured.
+
+Pin the authority public key in clients. Feed received envelopes to `SignedKeyManifestVerifier.apply()` and persist its exported anti-rollback/revocation state. The API authenticates player tokens; it does not replace account recovery, authorization policy or secure private-key storage.
+
+## Replica leave lifecycle
+
+The trusted server-to-server replica registry now exposes `POST /api/games/:gameId/rooms/:roomId/replicas/unregister` with `replicaId` and `sessionId`. It removes only the currently active session, fences subsequent heartbeats/ACKs from that session, and removes that replica from the stable-vector calculation. Call it when the application confirms a player/device has left. The registry still requires your game server to authorize room membership and to mark synchronization only after the full CRDT snapshot is durably applied.
+
+## Encrypted off-site backup timer
+
+See [monitoring and backup operations](../deploy/monitoring/README.md) for the age+rclone script and daily systemd timer. It is not enabled automatically: configure the encryption recipient and rclone remote, install the timer on the Docker host, then verify the first upload and a restore drill.
