@@ -1,28 +1,11 @@
 import QRCode from "qrcode";
 import { Html5Qrcode } from "html5-qrcode";
-import { PeerConnection, Room, parseSignal } from "../../src/index";
+import { PeerConnection, Room, createPairingInvite, parsePairingInvite, parseSignal, serializePairingInvite } from "../../src/index";
 import type { MessageEnvelope } from "../../src/index";
 import "./style.css";
 
 const GAME_ID = "gamelink-qr-demo";
 const QR_SAFE_LIMIT = 2600;
-
-type PairingEnvelope =
-  | {
-      kind: "gamelink-pairing";
-      version: 1;
-      role: "offer";
-      fromPlayerId: string;
-      signal: string;
-    }
-  | {
-      kind: "gamelink-pairing";
-      version: 1;
-      role: "answer";
-      fromPlayerId: string;
-      toPlayerId: string;
-      signal: string;
-    };
 
 let hostPeer: PeerConnection | null = null;
 let hostRoom: Room | null = null;
@@ -62,39 +45,6 @@ function playerIdFrom(id: string): string {
   const value = element<HTMLInputElement>(id).value.trim().replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 32);
   if (!value) throw new TypeError("Die Spieler-ID darf nicht leer sein.");
   return value;
-}
-
-function parsePairing(text: string): PairingEnvelope {
-  if (new TextEncoder().encode(text).byteLength > 160 * 1024) {
-    throw new RangeError("Die Kopplungsdaten überschreiten die erlaubte Größe.");
-  }
-  let value: unknown;
-  try {
-    value = JSON.parse(text);
-  } catch {
-    throw new TypeError("Der QR-Inhalt ist kein gültiges JSON.");
-  }
-  if (typeof value !== "object" || value === null) {
-    throw new TypeError("Ungültige GameLink-Kopplungsdaten.");
-  }
-  const item = value as Record<string, unknown>;
-  if (
-    item.kind !== "gamelink-pairing"
-    || item.version !== 1
-    || (item.role !== "offer" && item.role !== "answer")
-    || typeof item.fromPlayerId !== "string"
-    || !/^[a-zA-Z0-9_-]{1,32}$/.test(item.fromPlayerId)
-    || typeof item.signal !== "string"
-  ) {
-    throw new TypeError("Ungültiges oder nicht unterstütztes GameLink-Kopplungsformat.");
-  }
-  if (item.role === "answer") {
-    if (typeof item.toPlayerId !== "string" || !item.toPlayerId.trim()) {
-      throw new TypeError("Die Antwort enthält keine Ziel-Spieler-ID.");
-    }
-    return item as unknown as PairingEnvelope;
-  }
-  return item as PairingEnvelope;
 }
 
 async function stopScanner(): Promise<void> {
@@ -240,14 +190,12 @@ async function createHostOffer(): Promise<void> {
     status("host-status", "Erstelle WebRTC-Angebot und sammle ICE-Kandidaten …", "working");
 
     const signal = await hostPeer.createOffer();
-    const pairing: PairingEnvelope = {
-      kind: "gamelink-pairing",
-      version: 1,
+    const pairing = createPairingInvite({
       role: "offer",
       fromPlayerId: hostPlayerId,
       signal
-    };
-    const encoded = JSON.stringify(pairing);
+    });
+    const encoded = serializePairingInvite(pairing);
     element<HTMLTextAreaElement>("offer-text").value = encoded;
     await renderQr("offer-qr", "offer-qr-hint", encoded);
     element<HTMLButtonElement>("copy-offer").disabled = false;
@@ -264,7 +212,7 @@ async function acceptHostAnswer(): Promise<void> {
     if (!hostPeer || !hostRoomId || !hostPlayerId) {
       throw new Error("Erstelle zuerst ein Angebot auf Gerät A.");
     }
-    const pairing = parsePairing(element<HTMLTextAreaElement>("answer-input").value);
+    const pairing = parsePairingInvite(element<HTMLTextAreaElement>("answer-input").value);
     if (pairing.role !== "answer") throw new TypeError("Erwartet wurde eine Antwort von Gerät B.");
     if (pairing.toPlayerId !== hostPlayerId) throw new Error("Diese Antwort gehört zu einem anderen Host.");
     if (pairing.fromPlayerId === hostPlayerId) throw new Error("Host und Gast müssen unterschiedliche Spieler-IDs verwenden.");
@@ -302,7 +250,7 @@ async function acceptGuestOffer(): Promise<void> {
     element<HTMLTextAreaElement>("answer-text").value = "";
     element<HTMLCanvasElement>("answer-qr").hidden = true;
 
-    const pairing = parsePairing(element<HTMLTextAreaElement>("guest-offer-input").value);
+    const pairing = parsePairingInvite(element<HTMLTextAreaElement>("guest-offer-input").value);
     if (pairing.role !== "offer") throw new TypeError("Erwartet wurde ein Angebot von Gerät A.");
     const signal = parseSignal(pairing.signal);
     if (signal.type !== "offer" || signal.gameId !== GAME_ID) {
@@ -324,15 +272,13 @@ async function acceptGuestOffer(): Promise<void> {
     status("guest-status", "Übernehme Angebot und erstelle Antwort …", "working");
 
     const answer = await guestPeer.acceptOffer(pairing.signal);
-    const response: PairingEnvelope = {
-      kind: "gamelink-pairing",
-      version: 1,
+    const response = createPairingInvite({
       role: "answer",
       fromPlayerId: guestPlayerId,
       toPlayerId: pairing.fromPlayerId,
       signal: answer
-    };
-    const encoded = JSON.stringify(response);
+    });
+    const encoded = serializePairingInvite(response);
     element<HTMLTextAreaElement>("answer-text").value = encoded;
     await renderQr("answer-qr", "answer-qr-hint", encoded);
     element<HTMLButtonElement>("copy-answer").disabled = false;

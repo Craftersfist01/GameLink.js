@@ -712,3 +712,26 @@ room.close();
 ```
 
 `connectPeer` delegates connection creation to the supplied adapter. The room then owns membership, peer-ready/state/leave events, message framing and cleanup. The application still owns peer discovery and signaling; this API does not start a server or guarantee a direct network path. Use `close()` to release every connected transport, or `removePeer(id)` to leave one peer.
+
+
+## QR/text pairing invites
+
+`createPairingInvite()`, `serializePairingInvite()` and `parsePairingInvite()` provide a shared, versioned format for exchanging WebRTC offer/answer signals through QR codes or copy/paste.
+
+```ts
+import { createPairingInvite, serializePairingInvite, parsePairingInvite } from "@gamelink-js/core";
+
+const invite = createPairingInvite({ role: "offer", fromPlayerId: "host-player", signal: await peer.createOffer() });
+const qrPayload = serializePairingInvite(invite);
+
+// On the joining device:
+const received = parsePairingInvite(qrPayload);
+if (received.role !== "offer") throw new Error("Expected an offer");
+const answer = await guestPeer.acceptOffer(received.signal);
+const response = createPairingInvite({ role: "answer", fromPlayerId: "guest-player", toPlayerId: received.fromPlayerId, signal: answer });
+const answerQrPayload = serializePairingInvite(response);
+```
+
+Invites are versioned, size-limited, validate player IDs and signal roles, and expire after five minutes by default. Override the TTL with `ttlMs` when creating an invite; pass `now` to the parser for deterministic testing. The parser rejects expired invites before signaling is applied.
+
+**Security boundary:** an invite is only a transport for SDP/signaling data. It does not authenticate the sender, reserve a room, prevent a copied QR code from being reused before expiry, or bypass NAT/firewalls. Do not treat `fromPlayerId` as a verified identity. QR payloads should only be shared with the intended peer.
