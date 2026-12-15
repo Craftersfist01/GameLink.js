@@ -317,6 +317,34 @@ test("authenticated room discovery lists only explicitly public live rooms", asy
   assert.equal(badLimit.status, 400);
 });
 
+
+test("Redis room discovery is shared across backend instances", {
+  skip: !process.env.TEST_REDIS_URL
+}, async t => {
+  const gameId = "redis-discovery-" + randomUUID();
+  const roomId = randomUUID();
+  const first = await start({ REDIS_URL: process.env.TEST_REDIS_URL });
+  const second = await start({ REDIS_URL: process.env.TEST_REDIS_URL });
+  t.after(async () => { await first.app.close(); await second.app.close(); });
+  const host = new WebSocket(first.url, { origin });
+  t.after(() => host.close());
+  await new Promise((resolve, reject) => { host.once("open", resolve); host.once("error", reject); });
+  const joined = nextMessage(host);
+  host.send(JSON.stringify({
+    protocol: "gamelink-signaling", version: 1, type: "join",
+    gameId, roomId, token: token("redis-discovery-host"),
+    discoverable: true, roomName: "Cluster Match"
+  }));
+  assert.equal((await joined).type, "joined");
+  const response = await fetch(second.httpUrl + "/api/games/" + gameId + "/rooms", {
+    headers: { authorization: "Bearer " + token("redis-discovery-browser") }
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual((await response.json()).rooms, [{
+    gameId, roomId, playerCount: 1, maxPlayers: 8, name: "Cluster Match"
+  }]);
+});
+
 test("signaling join validates discovery metadata", async t => {
   const { app, url } = await start();
   t.after(() => app.close());
