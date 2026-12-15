@@ -107,7 +107,7 @@ export class GameLink {
         ...this.options.database
       };
       if (databaseOptions.adapter === undefined && this.platformAdapter?.createDatabaseAdapter) {
-        databaseOptions.adapter = await this.platformAdapter.createDatabaseAdapter(databaseOptions);
+        databaseOptions.adapter = await this.platformAdapter.createDatabaseAdapter({ ...databaseOptions });
       }
       database = await Database.open(databaseOptions);
 
