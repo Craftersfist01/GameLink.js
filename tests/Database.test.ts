@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { Database } from "../src/database/Database";
 import { MemoryAdapter } from "../src/database/MemoryAdapter";
 
