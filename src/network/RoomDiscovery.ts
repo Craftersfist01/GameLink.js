@@ -1,4 +1,10 @@
-import type { SignalingRoomSummary } from "../server/SignalingHub";
+export interface SignalingRoomSummary {
+  gameId: string;
+  roomId: string;
+  playerCount: number;
+  maxPlayers: number;
+  name?: string;
+}
 
 export class RoomDiscoveryError extends Error {
   constructor(message: string, readonly status?: number) {
