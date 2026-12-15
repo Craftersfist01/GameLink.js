@@ -112,6 +112,38 @@ export function serializePairingInvite(invite: PairingInvite, maxBytes = DEFAULT
   return encoded;
 }
 
+/**
+ * Creates a shareable web link. The payload is stored in the URL fragment so it
+ * is not sent in HTTP requests, access logs or referrer headers.
+ * The existing fragment is replaced; use a dedicated join-page URL.
+ */
+export function createPairingInviteUrl(invite: PairingInvite, baseUrl: string): string {
+  const url = new URL(baseUrl);
+  if (url.protocol !== "https:" && url.protocol !== "http:") {
+    throw new TypeError("Pairing invite links require an HTTP(S) URL.");
+  }
+  const params = new URLSearchParams();
+  params.set("gamelink-invite", serializePairingInvite(invite));
+  url.hash = params.toString();
+  return url.toString();
+}
+
+/**
+ * Reads and validates a GameLink invite from a link fragment.
+ * Returns null when the URL is not a GameLink invite link.
+ */
+export function parsePairingInviteUrl(
+  input: string | URL,
+  options: ParsePairingInviteOptions = {}
+): PairingInvite | null {
+  const url = new URL(input.toString());
+  const params = new URLSearchParams(url.hash.replace(/^#/, ""));
+  const values = params.getAll("gamelink-invite");
+  if (values.length === 0) return null;
+  if (values.length !== 1) throw new TypeError("Pairing invite URL must contain exactly one invite payload.");
+  return parsePairingInvite(values[0], options);
+}
+
 /** Parses, validates and checks expiry before an invite is used for WebRTC signaling. */
 export function parsePairingInvite(
   text: string,
