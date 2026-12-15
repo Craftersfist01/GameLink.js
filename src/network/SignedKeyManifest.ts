@@ -20,6 +20,11 @@ export interface SignedKeyManifestEnvelope {
   signature: string;
 }
 
+export interface SignedKeyManifestVerifierState {
+  version: 1;
+  players: Record<string, { sequence: number; revokedKeyIds: string[] }>;
+}
+
 function toBase64Url(bytes: Uint8Array): string {
   let binary = "";
   for (const byte of bytes) binary += String.fromCharCode(byte);
@@ -140,6 +145,47 @@ export class SignedKeyManifestVerifier {
       "spki", toArrayBuffer(fromBase64Url(authorityPublicKeySpki)), { name: "Ed25519" }, false, ["verify"]
     );
     return new SignedKeyManifestVerifier(authorityKey, keyring);
+  }
+
+  /** Export anti-rollback and revocation state for durable application storage. */
+  exportState(): SignedKeyManifestVerifierState {
+    const players: SignedKeyManifestVerifierState["players"] = {};
+    for (const [playerId, sequence] of this.lastSequence) {
+      players[playerId] = {
+        sequence,
+        revokedKeyIds: [...(this.revokedByPlayer.get(playerId) ?? new Set<string>())].sort()
+      };
+    }
+    return { version: 1, players };
+  }
+
+  /** Restore trusted manifest history before accepting new manifests after restart. */
+  restoreState(state: SignedKeyManifestVerifierState): void {
+    if (!state || state.version !== 1 || !state.players || typeof state.players !== "object" || Array.isArray(state.players)) {
+      throw new TypeError("Invalid key manifest verifier state.");
+    }
+    const nextSequences = new Map<string, number>();
+    const nextRevoked = new Map<string, Set<string>>();
+    for (const [playerId, record] of Object.entries(state.players)) {
+      if (!playerId || playerId.length > 128 || !record || !Number.isSafeInteger(record.sequence) || record.sequence < 0
+        || !Array.isArray(record.revokedKeyIds)) throw new TypeError("Invalid key manifest verifier player state.");
+      const revoked = new Set<string>();
+      for (const keyId of record.revokedKeyIds) {
+        if (typeof keyId !== "string" || !/^[a-zA-Z0-9._-]{1,64}$/.test(keyId) || revoked.has(keyId)) {
+          throw new TypeError("Invalid revoked key ID in verifier state.");
+        }
+        revoked.add(keyId);
+      }
+      nextSequences.set(playerId, record.sequence);
+      nextRevoked.set(playerId, revoked);
+    }
+    for (const [playerId, revoked] of nextRevoked) {
+      for (const keyId of revoked) this.keyring.revokeKey(playerId, keyId);
+    }
+    this.lastSequence.clear();
+    this.revokedByPlayer.clear();
+    for (const [playerId, sequence] of nextSequences) this.lastSequence.set(playerId, sequence);
+    for (const [playerId, revoked] of nextRevoked) this.revokedByPlayer.set(playerId, revoked);
   }
 
   async apply(envelope: SignedKeyManifestEnvelope, now = Date.now()): Promise<void> {
