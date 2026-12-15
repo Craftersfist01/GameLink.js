@@ -40,7 +40,7 @@ Status-Legende: `[x]` umgesetzt bzw. dokumentiert, `[ ]` offen. Ein Haken bedeut
 - [x] Optionale Backend-Komponenten und ihre Grenzen dokumentieren.
 - [x] Persistente CRDT-Synchronisierung mit dauerhaftem Abschluss (`flush`) ergänzen.
 - [x] Tests für das Verhalten der persistenten Synchronisierung ergänzen.
-- [ ] Den aktuellen PR-Stand vollständig durch CI laufen lassen.
+- [x] Den aktuellen PR-Stand vollständig durch CI laufen lassen (CI #225 erfolgreich).
 - [ ] Browser-Tests auf mindestens Chromium und Firefox ergänzen.
 - [ ] Tests für IndexedDB-Upgrades, Browser-Neustart und abgebrochene Schreibvorgänge ergänzen.
 - [ ] Sicherheitsgrenzen und öffentliche API auf widersprüchliche Dokumentation prüfen.
