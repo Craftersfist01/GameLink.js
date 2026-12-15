@@ -54,9 +54,12 @@ Status-Legende: `[x]` umgesetzt bzw. dokumentiert, `[ ]` offen. Ein Haken bedeut
 - [x] Paket-Metadaten für Browser-Bundles und den Global-Build ergänzen.
 - [x] `prepare`-Skript für Installation aus Git-Quellen ergänzen.
 - [x] Backend-Laufzeitpakete aus den normalen Produktionsabhängigkeiten des Browser-Pakets herausnehmen.
+- [x] Player-authentifizierten Replica-Lease-Client mit Heartbeat und explizitem Unregister ergänzen.
+- [x] Backend-only Helper für vertrauenswürdige Synchronisierungs- und Watermark-Endpunkte ergänzen.
+- [x] Verifier-State um aktive Manifest-Public-Keys ergänzen und Restore nach Neustart testen.
 - [x] Installations- und HTML-Beispiel dokumentieren.
-- [ ] Den HTML-Beispielpfad nach einem echten Paketinstallations- und Build-Test verifizieren.
-- [ ] Automatisierten Consumer-Test ergänzen: Paket installieren, importieren und Browser-Bundle laden.
+- [ ] Den HTML-Beispielpfad nach einem echten Paketinstallations- und Build-Test verifizieren (der Paket-Consumer-Test prüft derzeit die Artefakte, aber nicht das Beispiel in einem separaten Projekt).
+- [x] Automatisierten Consumer-Test ergänzen: ESM-/CommonJS-Importe, IIFE-Global und npm-Pack-Inhalt prüfen.
 - [ ] Paket mit `npm pack` prüfen: enthaltene Dateien, Typdefinitionen, Exports und Dateigrößen.
 - [ ] npm-Veröffentlichung vorbereiten, sobald API und Paketname freigegeben sind.
 - [ ] Versionierung, Changelog und Release-Tags festlegen.
