@@ -35,7 +35,7 @@ GameLink.js provides a consistent foundation for local persistence, browser-game
 - Optional origin signatures, peer allowlists, origin authorization and bounded state/relay limits.
 
 ```ts
-import { MeshCrdtSync, Room } from "./src";
+import { MeshCrdtSync, Room } from "@gamelink-js/core";
 
 const room = new Room({ gameId: "my-game", roomId: "match-1", localPlayerId: "player-a" });
 // Attach already-negotiated PeerConnections to this Room.
@@ -79,7 +79,7 @@ Security is application-configured. `requireSignatures` should be enabled with c
 Use `PersistentMeshCrdtSync` when CRDT state must survive a page reload:
 
 ```ts
-import { Database, PersistentMeshCrdtSync } from "./src";
+import { Database, PersistentMeshCrdtSync } from "@gamelink-js/core";
 
 const db = await Database.open({ name: "my-game", adapter: "indexeddb" });
 const durableMesh = await PersistentMeshCrdtSync.open(room, db, {
@@ -108,7 +108,7 @@ The wrapper loads the game/room-scoped snapshot before exposing the CRDT API and
 - Scoreboard: local integer scores and deterministic ranking.
 
 ```ts
-import { ChatService, GameTimer, Scoreboard, TeamService, TurnManager } from "./src";
+import { ChatService, GameTimer, Scoreboard, TeamService, TurnManager } from "@gamelink-js/core";
 
 const chat = new ChatService(room);
 chat.on("message", ({ message }) => console.log(message.playerId, message.text));
@@ -140,7 +140,7 @@ Chat uses the Room reliable channel. Team, turn and score helpers are local stat
 - `AuthoritativeRoom`: serialized state transitions, per-action authorization, optimistic version checks, bounded idempotency and optional durable snapshots.
 
 ```ts
-import { AuthoritativeRoom, SignalingHub } from "./src";
+import { AuthoritativeRoom, SignalingHub } from "@gamelink-js/core";
 
 const signaling = new SignalingHub({
   authenticate: token => verifySessionToken(token),
@@ -207,13 +207,43 @@ The client only carries a short-lived bearer token. Game rules and authorization
 
 ## Installation
 
-The package is not published to npm yet. Clone the repository to work with the current source:
+The package is not published to npm yet. You can install the current GitHub version directly (the `prepare` script builds the distributable files during installation):
+
+```sh
+npm install github:Craftersfist01/GameLink.js#main
+```
+
+For repository development, clone the source instead:
 
 ```sh
 git clone https://github.com/Craftersfist01/GameLink.js.git
 cd GameLink.js
 npm install
 ```
+
+### Plain HTML (without a bundler)
+
+After installing GameLink.js in your project, load the standalone browser bundle with a normal script tag. No React, Vue, Vite or other bundler is required:
+
+```html
+<script src="./node_modules/@gamelink-js/core/dist/gamelink.global.js"></script>
+<script>
+  (async () => {
+    const { GameLink } = window.GameLink;
+    const game = new GameLink({
+      gameId: "my-html-game",
+      database: { adapter: "indexeddb" }
+    });
+
+    await game.init();
+    const players = game.db.collection("players");
+    await players.set("player-1", { name: "Ada", score: 0 });
+    console.log(await players.get("player-1"));
+  })().catch(console.error);
+</script>
+```
+
+Serve the HTML through localhost or HTTPS. IndexedDB requires a browser origin with storage support. If you only need temporary in-memory state, use `database: { adapter: "memory" }`. WebRTC features additionally require browser support for `RTCPeerConnection`; they do not require a GameLink server when you exchange signaling data manually (for example, with QR codes).
 
 ## Development
 
@@ -241,7 +271,7 @@ The Vite demo is served on port `4173`. The static demo build is written to `exa
 The following example illustrates the current typed collection API:
 
 ```ts
-import { GameLink } from "./src";
+import { GameLink } from "@gamelink-js/core";
 
 interface Player {
   name: string;
@@ -307,7 +337,7 @@ const db = await Database.open({
 A peer connection uses an offer/answer exchange. The application is responsible for transferring the signaling strings between devices.
 
 ```ts
-import { PeerConnection } from "./src";
+import { PeerConnection } from "@gamelink-js/core";
 
 const host = new PeerConnection({
   gameId: "my-game",
@@ -350,7 +380,7 @@ An ACK means the remote GameLink transport accepted the message envelope. It doe
 ### Durable reliable messages
 
 ```ts
-import { ReliableOutbox } from "./src";
+import { ReliableOutbox } from "@gamelink-js/core";
 
 const outbox = new ReliableOutbox(game.db, {
   gameId: "my-game",
@@ -376,7 +406,7 @@ The SDK returns signaling strings; the application supplies the QR encoder or si
 ### Automatic peer reconnection
 
 ```ts
-import { ReconnectManager } from "./src";
+import { ReconnectManager } from "@gamelink-js/core";
 
 const reconnect = new ReconnectManager(peer, {
   outbox,
@@ -404,7 +434,7 @@ The manager retries after `disconnected` or `failed` states using bounded expone
 `StateSync` synchronizes a bounded key/value state with one connected peer. Local changes are sent as reliable operations; peers exchange snapshots when the data channels become ready.
 
 ```ts
-import { StateSync } from "./src";
+import { StateSync } from "@gamelink-js/core";
 
 const sync = new StateSync(peer);
 sync.on("change", ({ key, deleted, value, source }) => {
@@ -425,7 +455,7 @@ Conflicts use deterministic last-write-wins ordering by Lamport clock, then acto
 A `Room` manages peers after their WebRTC connections have been negotiated. It provides host-side peer management and message routing; it does not discover or connect players by itself.
 
 ```ts
-import { Room } from "./src";
+import { Room } from "@gamelink-js/core";
 
 const room = new Room({ gameId: "my-game", roomId: "room-1", localPlayerId: "host", maxPeers: 4 });
 room.attachPeer("guest-1", guestPeer);
