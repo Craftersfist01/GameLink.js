@@ -719,7 +719,7 @@ Diese Reihenfolge minimiert Architektur-Rückbau und baut auf dem echten Ist-Sta
 | 2 | Browser-/Storage-Härtung | IndexedDB Integration, Migration, Reload, Fehlerfälle | Bestehende DB | Verlässliche lokale Persistenz |
 | 3 | Core Module Registry | Module Lifecycle, Dependency Resolver, Runtime Capabilities | Core | [x] Implementiert; Adapter Contracts und Bundle-Splitting bleiben separate Aufgaben |
 | 4 | Adapter Contracts | Storage, Transport, Crypto, Clock, Lifecycle | Module Registry teilweise parallel | Plattformneutraler Core |
-| 5 | Room Lifecycle | Create/Join/Leave, Codes, Invite, QR, Discovery | Network/Signaling | Tatsächliche Multiplayer-Räume |
+| 5 | Room Lifecycle | Create/Join/Leave, Codes, Invite, QR, Discovery | Network/Signaling | [~] Transport-backed connect/leave, peer state, scoped messages and cleanup; room discovery/invites/QR join flow still open |
 | 6 | Player/Presence | Profile, Status, Roles, session binding | Rooms | Vollständige Spielerverwaltung |
 | 7 | Lobby | Ready, Teams, Auswahl, Countdown, Start/Pause | Player/Rooms | Lobby-Workflow |
 | 8 | Sync API v2 | Realtime unreliable + reliable operations + recovery | Transport/Rooms | Einheitliche Zustands-Synchronisierung |
@@ -804,3 +804,12 @@ GameLink.js erfüllt das Ziel eines universellen Multiplayer- und Game-Backend-S
 - Browser und spätere native Adapter dieselben Protokoll- und Conformance-Regeln erfüllen;
 - Entwickler Fehler diagnostizieren, Daten exportieren und Sessions zuverlässig beenden können;
 - eine stabile, dokumentierte und getestete 1.0 veröffentlicht ist.
+
+
+### Transport-backed Room-Lifecycle (15.12.2026)
+
+- [x] `TransportRoom` connects peers through an injected `PlatformTransportAdapter`.
+- [x] Membership limits, duplicate prevention, join/ready/state/leave events and graceful cleanup.
+- [x] Room-scoped message framing, sender/delivery validation, direct send and partial-failure broadcast.
+- [ ] Room discovery, invite codes/links, QR signaling workflow and host migration.
+- [ ] Reconnect policy integrated with room membership and peer replacement.
