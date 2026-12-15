@@ -1,0 +1,8 @@
+{
+  "name": "gamelink-plain-html-example",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@gamelink-js/core": "file:../.."
+  }
+}
