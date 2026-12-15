@@ -591,3 +591,6 @@ The optional `createWebRTCTransportAdapter(connectPeer)` bridge exposes an alrea
 ### Transport-backed room lifecycle
 
 The optional `TransportRoom` manages peer membership and room-scoped messages through a `PlatformTransportAdapter`. Pair it with `createWebRTCTransportAdapter()` to reuse your application's negotiated peers. Signaling and discovery remain application-owned; no persistent GameLink server is required. See [the transport room API](docs/API.md#transport-backed-rooms).
+
+
+The QR pairing demo uses the shared `PairingInvite` format: versioned offer/answer payloads, size validation and a five-minute default expiry. QR exchange remains manual signaling, not identity authentication or a NAT bypass.
