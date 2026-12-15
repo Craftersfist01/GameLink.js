@@ -49,7 +49,7 @@ export class PersistentMeshCrdtSync {
     const durable = new PersistentMeshCrdtSync(database, room, options);
 
     try {
-      if (saved !== undefined) durable.sync.applySnapshot(saved);
+      if (saved !== undefined) await durable.applySnapshot(saved);
       await durable.flush();
       // Also synchronize peers that were already ready before this wrapper opened.
       await durable.sync.syncNow();
@@ -65,7 +65,17 @@ export class PersistentMeshCrdtSync {
     listener: (payload: MeshCrdtSyncEvents[K]) => void
   ): () => void {
     this.assertOpen();
-    return this.sync.on(event, listener);
+    if (event !== "synced") return this.sync.on(event, listener);
+
+    // A snapshot is considered synced by this durable wrapper only after the
+    // local database transaction has completed successfully.
+    return this.sync.on("synced", payload => {
+      void this.flush().then(
+        () => (listener as (value: MeshCrdtSyncEvents["synced"]) => void)(payload)
+      ).catch(error => {
+        this.sync.events.emit("error", { error: toError(error) });
+      });
+    });
   }
 
   counter(name: string) {
@@ -83,12 +93,17 @@ export class PersistentMeshCrdtSync {
     return this.sync.exportSnapshot();
   }
 
-  applySnapshot(snapshot: unknown): void {
+  /**
+   * Merge a snapshot and wait until the merged state is committed to the local database.
+   * This wrapper resolves only after the durable write succeeds.
+   */
+  async applySnapshot(snapshot: unknown): Promise<void> {
     this.assertOpen();
     this.sync.applySnapshot(snapshot);
+    await this.flush();
   }
 
-  /** Persist the latest snapshot and wait for all earlier writes to finish. */
+  /** Persist the latest snapshot and wait for all earlier queued writes to finish. */
   async flush(): Promise<void> {
     this.assertOpen();
     await this.enqueueSave(this.sync.exportSnapshot());

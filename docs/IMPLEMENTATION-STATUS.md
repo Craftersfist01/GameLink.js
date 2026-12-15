@@ -1,0 +1,46 @@
+# GameLink implementation status
+
+This document distinguishes implemented SDK/reference-backend capabilities from operational work that still requires application code or infrastructure.
+
+## Implemented in the repository
+
+- Browser-local database abstractions with memory and IndexedDB adapters.
+- WebRTC peer connections, reliable/unreliable data channels, bounded ACK/retry handling and a persistent reliable outbox.
+- Reconnect manager for application-supplied signaling callbacks.
+- State-based G-Counter and OR-Set CRDTs, mesh gossip, optional Ed25519 frame signing plus authority-signed key manifests with expiry, sequence/rollback checks, durable verifier-state export/restore including active public keys, rotation and revocation, peer authorization, bounded state and relay paths.
+- IndexedDB-backed CRDT snapshot persistence.
+- Leased replica membership, session fencing, full-snapshot synchronization gates, acknowledgement vectors and stable-vector calculation through `ReplicaStabilityTracker`; a player-authenticated SDK client now registers, renews and releases leases, and a backend-only helper calls trusted synchronization/acknowledgement endpoints; the PostgreSQL adapter serializes cross-process updates and stores only hashed replica session tokens. The reference backend exposes player-authenticated register, heartbeat and unregister endpoints, plus service-authenticated synchronization, acknowledgement and stable-vector endpoints. Registration/heartbeat require live signaling-room membership; all of a player's leases are automatically removed on room leave.
+- `MeshCrdtSync.compactStableSets()` to gate OR-Set tombstone compaction on the minimum watermark of all live synchronized replicas.
+- Typed game services (chat, teams, turn manager, timer and scoreboard).
+- Reference Node.js signaling backend, HMAC player-token verification, origin controls, connection/message/API limits, optional coturn REST credentials and health endpoint.
+- PostgreSQL authoritative room operations with idempotency, version checks and transaction-scoped room write serialization.
+- Authenticated SSE snapshot subscriptions, initial snapshot delivery, heartbeats, per-room subscriber limits, version filtering and Redis cross-instance notification; the SDK client handles LF/CRLF framing and stale snapshot suppression.
+- Protected Prometheus metrics, provisioned Grafana dashboard, PostgreSQL backup/restore scripts, plus an age-encrypted rclone off-site backup script and daily systemd timer.
+- PostgreSQL-backed signed key manifest publication/revocation API, authenticated manifest retrieval and SSE updates; the SDK provides an authenticated HTTP/SSE client and persists active public keys in verifier state; Redis Pub/Sub distributes manifest events across backend instances when clustering is enabled.
+- CI workflow for typecheck, demo typecheck, unit tests, ESM/CommonJS/IIFE package consumer tests, a locally installed plain-HTML consumer test, backend integration tests, dependency audit, demo build, both backend Docker image builds and backup script syntax.
+- Docker image and Compose reference stack for backend, PostgreSQL and Redis; a separate Caddy HTTPS and optional coturn deployment profile is provided under `deploy/`.
+
+## Still application- or infrastructure-dependent
+
+1. **Replica application lifecycle:** the SDK now provides player-authenticated registration, automatic heartbeat and explicit unregister; the reference backend helper provides trusted `synchronized`, `acknowledge` and stable-vector calls. The game application must still bind the returned session to its authenticated player, apply the full authoritative CRDT snapshot durably before marking synchronized, and derive actor watermarks from its own durable operation protocol. The registry service key must remain server-side.
+2. **Replica identity lifecycle:** issue cryptographically random session tokens on the trusted server, bind them to authenticated players/devices, renew leases, and force a full snapshot after expiry or local data loss.
+3. **Watermark production:** derive actor watermarks from the application's actual CRDT operation/snapshot protocol. Never acknowledge a sequence merely because a frame was received; acknowledge only after the state is durably merged.
+4. **Key operations:** the reference backend now persists and signs player key manifests, serves them through authenticated HTTP/SSE endpoints, and broadcasts changes over Redis Pub/Sub. Configure matching authority keys, pin the public key in clients, persist each client verifier state, and store the private PKCS#8 key in a server secret manager or HSM. Application identity provisioning and account recovery remain external.
+5. **TURN operations:** deploy and monitor coturn, configure public relay ranges/firewalls and test UDP/TCP/TLS fallback on real networks.
+6. **Production platform:** configure age and rclone, install and enable the provided daily systemd timer, configure remote retention and failure alerts, and test restores. Add HA database/cache, secret manager, log retention, capacity planning and disaster-recovery exercises. The encrypted backup automation still requires operator-managed credentials and remote storage.
+7. **Validation:** run browser/device/NAT compatibility, multi-instance failover, load/soak, reconnect storms and security tests in the target environment.
+8. **Release:** review API stability, semantic versioning, changelog, package provenance and publish workflow before a public release.
+
+## Safety invariants
+
+- PostgreSQL is the authoritative source for backend room state; Redis Pub/Sub is only a live notification path.
+- Never compact OR-Set tombstones while any live replica is unsynchronized or has not acknowledged the relevant actor sequence.
+- Expired replicas are removed from the live set. If they return, they must rejoin under a new session and load a current full snapshot.
+- In a multi-process deployment, a local in-memory replica tracker is not globally authoritative. Persist and update its snapshot atomically in shared trusted storage.
+- A GameLink transport ACK is not proof that the game accepted an action.
+- A room host or peer mesh is not a trusted authority for competitive outcomes.
+- The example Compose stack is not a substitute for production TLS, backups, HA, monitoring or real-network validation.
+
+## Validation status
+
+CI is configured to exercise PostgreSQL 16 and Redis 7. A successful CI run is required before merging changes. Passing repository tests does not establish production readiness; deployment-specific integration and real-device testing remain necessary.

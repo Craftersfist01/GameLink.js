@@ -61,7 +61,7 @@ export async function createRedisSignalingCluster(url, { serverId = randomUUID()
     try { event = JSON.parse(message); } catch { return; }
     if (!event || event.sourceServerId === serverId) return;
     if (event.kind === "relay" && event.targetServerId !== serverId) return;
-    if (event.kind !== "relay" && event.kind !== "presence" && event.kind !== "snapshot") return;
+    if (event.kind !== "relay" && event.kind !== "presence" && event.kind !== "snapshot" && event.kind !== "key-manifest") return;
     for (const listener of listeners) {
       try { listener(event); } catch (error) { logger.error?.("[GameLink Redis delivery]", error); }
     }
@@ -94,6 +94,17 @@ export async function createRedisSignalingCluster(url, { serverId = randomUUID()
       members.add(context.playerId);
       joinedRooms.set(key, members);
       return result.map(String);
+    },
+    async isMember(context, playerId) {
+      if (closed) throw new Error("Redis signaling cluster is closed.");
+      const key = roomKey(context.gameId, context.roomId);
+      const owner = await publisher.hGet(key, playerId);
+      if (!owner) return false;
+      if (await publisher.exists(SERVER_PREFIX + owner) === 0) {
+        await publisher.hDel(key, playerId);
+        return false;
+      }
+      return true;
     },
     async leave(context) {
       if (closed) return;
@@ -130,6 +141,12 @@ export async function createRedisSignalingCluster(url, { serverId = randomUUID()
       if (closed) return;
       await publisher.publish(CHANNEL, JSON.stringify({
         kind: "snapshot", sourceServerId: serverId, gameId, roomId, snapshot
+      }));
+    },
+    async publishKeyManifest({ playerId, envelope }) {
+      if (closed) return;
+      await publisher.publish(CHANNEL, JSON.stringify({
+        kind: "key-manifest", sourceServerId: serverId, playerId, envelope
       }));
     },
     subscribe(listener) {

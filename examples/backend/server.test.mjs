@@ -1,11 +1,27 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createHmac, randomUUID } from "node:crypto";
+import { createHmac, randomUUID, generateKeyPairSync, sign as signChallenge, verify as verifySignature } from "node:crypto";
 import { WebSocket } from "ws";
 import { createBackendServer, createCoturnIceServers, verifyPlayerToken } from "./server.mjs";
 
 const secret = "test-secret-with-at-least-thirty-two-bytes";
 const origin = "http://localhost:3000";
+const registrySecret = "replica-registry-service-secret-at-least-32-bytes";
+
+function canonical(value) {
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) return "[" + value.map(canonical).join(",") + "]";
+  return "{" + Object.keys(value).sort().map(key => JSON.stringify(key) + ":" + canonical(value[key])).join(",") + "}";
+}
+
+function manifestAuthorityEnv() {
+  const pair = generateKeyPairSync("ed25519");
+  return {
+    GAMELINK_MANIFEST_PRIVATE_KEY: pair.privateKey.export({ format: "der", type: "pkcs8" }).toString("base64url"),
+    GAMELINK_MANIFEST_PUBLIC_KEY: pair.publicKey.export({ format: "der", type: "spki" }).toString("base64url"),
+    publicKey: pair.publicKey
+  };
+}
 
 function token(sub, exp = Math.floor(Date.now() / 1000) + 60) {
   const payload = Buffer.from(JSON.stringify({ sub, exp })).toString("base64url");
@@ -70,6 +86,157 @@ test("health endpoint reports server status", async t => {
   const response = await fetch(`${httpUrl}/health`);
   assert.equal(response.status, 200);
   assert.equal((await response.json()).status, "ok");
+});
+
+test("metrics endpoint is disabled by default", async t => {
+  const { app, httpUrl } = await start();
+  t.after(() => app.close());
+  const response = await fetch(`${httpUrl}/metrics`);
+  assert.equal(response.status, 404);
+});
+
+test("metrics endpoint requires a long bearer token and emits Prometheus metrics", async t => {
+  const metricsToken = "metrics-secret-with-at-least-thirty-two-bytes";
+  const { app, httpUrl } = await start({ METRICS_ENABLED: "true", METRICS_TOKEN: metricsToken });
+  t.after(() => app.close());
+  const denied = await fetch(`${httpUrl}/metrics`);
+  assert.equal(denied.status, 401);
+  const response = await fetch(`${httpUrl}/metrics`, {
+    headers: { authorization: `Bearer ${metricsToken}` }
+  });
+  assert.equal(response.status, 200);
+  assert.ok(response.headers.get("content-type").startsWith("text/plain"));
+  const body = await response.text();
+  assert.match(body, /gamelink_backend_up 1/);
+  assert.ok(body.includes('gamelink_http_requests_total{method="GET",route="/metrics",status="401"} 1'));
+});
+
+
+test("signed key manifest service requires both authority keys and PostgreSQL", () => {
+  assert.throws(() => createBackendServer({
+    env: { GAMELINK_TOKEN_SECRET: secret, ALLOWED_ORIGINS: origin, GAMELINK_MANIFEST_PRIVATE_KEY: "private-only" }
+  }), /must be configured together/);
+  const authority = manifestAuthorityEnv();
+  assert.throws(() => createBackendServer({
+    env: {
+      GAMELINK_TOKEN_SECRET: secret,
+      ALLOWED_ORIGINS: origin,
+      GAMELINK_MANIFEST_PRIVATE_KEY: authority.GAMELINK_MANIFEST_PRIVATE_KEY,
+      GAMELINK_MANIFEST_PUBLIC_KEY: authority.GAMELINK_MANIFEST_PUBLIC_KEY
+    }
+  }), /DATABASE_URL is required/);
+});
+
+test("authenticated key manifest API publishes, serves and revokes signed public keys", {
+  skip: !process.env.TEST_DATABASE_URL || !process.env.TEST_REDIS_URL
+}, async t => {
+  const authority = manifestAuthorityEnv();
+  const playerId = "manifest-" + randomUUID();
+  const { app, httpUrl } = await start({
+    DATABASE_URL: process.env.TEST_DATABASE_URL,
+    REDIS_URL: process.env.TEST_REDIS_URL,
+    GAMELINK_MANIFEST_PRIVATE_KEY: authority.GAMELINK_MANIFEST_PRIVATE_KEY,
+    GAMELINK_MANIFEST_PUBLIC_KEY: authority.GAMELINK_MANIFEST_PUBLIC_KEY
+  });
+  t.after(() => app.close());
+  const second = await start({
+    DATABASE_URL: process.env.TEST_DATABASE_URL,
+    REDIS_URL: process.env.TEST_REDIS_URL,
+    GAMELINK_MANIFEST_PRIVATE_KEY: authority.GAMELINK_MANIFEST_PRIVATE_KEY,
+    GAMELINK_MANIFEST_PUBLIC_KEY: authority.GAMELINK_MANIFEST_PUBLIC_KEY
+  });
+  t.after(() => second.app.close());
+  const frameKey = generateKeyPairSync("ed25519");
+  const publicKeySpki = frameKey.publicKey.export({ format: "der", type: "spki" }).toString("base64url");
+  const badProof = await fetch(`${httpUrl}/api/me/key-manifest`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token(playerId)}`, "content-type": "application/json" },
+    body: JSON.stringify({ keyId: "device-key-1", publicKeySpki, proof: "invalid-proof" })
+  });
+  assert.equal(badProof.status, 403);
+  const proof = signChallenge(
+    null,
+    Buffer.from("GameLink-Key-Registration\n" + playerId + "\n" + "device-key-1" + "\n" + publicKeySpki),
+    frameKey.privateKey
+  ).toString("base64url");
+  const publish = await fetch(`${httpUrl}/api/me/key-manifest`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token(playerId)}`, "content-type": "application/json" },
+    body: JSON.stringify({ keyId: "device-key-1", publicKeySpki, proof })
+  });
+  assert.equal(publish.status, 200);
+  const envelope = await publish.json();
+  assert.equal(envelope.manifest.playerId, playerId);
+  assert.equal(envelope.manifest.sequence, 1);
+  assert.equal(envelope.manifest.keys.length, 1);
+  assert.equal(verifySignature(
+    null, Buffer.from(canonical(envelope.manifest)), authority.publicKey, Buffer.from(envelope.signature, "base64url")
+  ), true);
+
+  const read = await fetch(`${second.httpUrl}/api/players/${playerId}/key-manifest`, {
+    headers: { authorization: `Bearer ${token("another-player")}` }
+  });
+  assert.equal(read.status, 200);
+  assert.deepEqual(await read.json(), envelope);
+
+  const controller = new AbortController();
+  const events = await fetch(`${second.httpUrl}/api/players/${playerId}/key-manifest/events`, {
+    headers: { authorization: `Bearer ${token("watcher")}`, accept: "text/event-stream" },
+    signal: controller.signal
+  });
+  assert.equal(events.status, 200);
+  assert.match(events.headers.get("content-type"), /text\/event-stream/);
+  const nextManifestEvent = createSseReader(events.body);
+  const initialManifestEvent = await nextManifestEvent();
+  assert.equal(initialManifestEvent.manifest.sequence, 1);
+
+  const secondFrameKey = generateKeyPairSync("ed25519");
+  const secondPublicKeySpki = secondFrameKey.publicKey.export({ format: "der", type: "spki" }).toString("base64url");
+  const secondProof = signChallenge(
+    null,
+    Buffer.from("GameLink-Key-Registration\n" + playerId + "\n" + "device-key-2" + "\n" + secondPublicKeySpki),
+    secondFrameKey.privateKey
+  ).toString("base64url");
+  const publishSecond = await fetch(`${httpUrl}/api/me/key-manifest`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token(playerId)}`, "content-type": "application/json" },
+    body: JSON.stringify({ keyId: "device-key-2", publicKeySpki: secondPublicKeySpki, proof: secondProof })
+  });
+  assert.equal(publishSecond.status, 200);
+  const rotatedManifestEvent = await nextManifestEvent();
+  assert.equal(rotatedManifestEvent.manifest.sequence, 2);
+  assert.equal(rotatedManifestEvent.manifest.keys.length, 2);
+
+  const stolen = await fetch(`${httpUrl}/api/me/key-manifest/device-key-1`, {
+    method: "DELETE",
+    headers: { authorization: `Bearer ${token("another-player")}` }
+  });
+  assert.equal(stolen.status, 409);
+  const stolenBody = await stolen.json();
+  assert.match(stolenBody.error, /not active/i);
+
+  const revoke = await fetch(`${httpUrl}/api/me/key-manifest/device-key-1`, {
+    method: "DELETE",
+    headers: { authorization: `Bearer ${token(playerId)}` }
+  });
+  assert.equal(revoke.status, 200);
+  const revokedEnvelope = await revoke.json();
+  const revokedManifestEvent = await nextManifestEvent();
+  assert.equal(revokedManifestEvent.manifest.sequence, 3);
+  assert.deepEqual(revokedManifestEvent.manifest.revokedKeyIds, ["device-key-1"]);
+  controller.abort();
+  assert.equal(revokedEnvelope.manifest.sequence, 3);
+  assert.deepEqual(revokedEnvelope.manifest.keys.map(entry => entry.keyId), ["device-key-2"]);
+  assert.deepEqual(revokedEnvelope.manifest.revokedKeyIds, ["device-key-1"]);
+  assert.equal(verifySignature(
+    null, Buffer.from(canonical(revokedEnvelope.manifest)), authority.publicKey, Buffer.from(revokedEnvelope.signature, "base64url")
+  ), true);
+});
+
+test("metrics configuration requires a strong bearer token", () => {
+  assert.throws(() => createBackendServer({
+    env: { GAMELINK_TOKEN_SECRET: secret, ALLOWED_ORIGINS: origin, METRICS_ENABLED: "true" }
+  }), /METRICS_TOKEN/);
 });
 
 test("signaling join uses the authenticated subject, not a client playerId", async t => {
@@ -185,6 +352,152 @@ test("authoritative HTTP API persists actions and deduplicates operation IDs", {
 });
 
 
+test("replica stability API binds leases to the authenticated player and persists watermarks", {
+  skip: !process.env.TEST_DATABASE_URL
+}, async t => {
+  const gameId = "replica-api-test";
+  const roomId = randomUUID();
+  const { app, httpUrl, url } = await start({ DATABASE_URL: process.env.TEST_DATABASE_URL, REDIS_URL: process.env.TEST_REDIS_URL, REPLICA_REGISTRY_SECRET: registrySecret });
+  t.after(() => app.close());
+  const observer = await start({ DATABASE_URL: process.env.TEST_DATABASE_URL, REDIS_URL: process.env.TEST_REDIS_URL, REPLICA_REGISTRY_SECRET: registrySecret });
+  t.after(() => observer.app.close());
+  const socket = new WebSocket(url, { origin });
+  t.after(() => socket.close());
+  await new Promise((resolve, reject) => { socket.once("open", resolve); socket.once("error", reject); });
+  const joined = nextMessage(socket);
+  socket.send(JSON.stringify({ protocol: "gamelink-signaling", version: 1, type: "join", gameId, roomId, token: token("replica-owner") }));
+  await joined;
+  const base = `${httpUrl}/api/games/${gameId}/rooms/${roomId}/replicas`;
+  const registryUrl = process.env.TEST_REDIS_URL ? observer.httpUrl : httpUrl;
+  const auth = playerId => ({ authorization: `Bearer ${token(playerId)}`, "x-gamelink-replica-registry-key": registrySecret, "content-type": "application/json" });
+  const playerAuth = playerId => ({ authorization: `Bearer ${token(playerId)}`, "content-type": "application/json" });
+  const register = await fetch(`${registryUrl}/api/games/${gameId}/rooms/${roomId}/replicas/register`, {
+    method: "POST",
+    headers: playerAuth("replica-owner"),
+    body: JSON.stringify({ replicaId: "device-a" })
+  });
+  assert.equal(register.status, 201);
+  const registration = await register.json();
+  const noServiceKey = await fetch(`${base}/register`, {
+    method: "POST",
+    headers: playerAuth("not-joined"),
+    body: JSON.stringify({ replicaId: "no-service-key" })
+  });
+  assert.equal(noServiceKey.status, 403);
+
+  assert.equal(registration.requiresSnapshot, true);
+  assert.equal(registration.replicaId, "device-a");
+  assert.equal(registration.sessionId.length, 43);
+
+  const stolenSession = await fetch(`${base}/heartbeat`, {
+    method: "POST",
+    headers: auth("different-player"),
+    body: JSON.stringify({ replicaId: "device-a", sessionId: registration.sessionId })
+  });
+  assert.equal(stolenSession.status, 403);
+
+  const heartbeat = await fetch(`${base}/heartbeat`, {
+    method: "POST",
+    headers: playerAuth("replica-owner"),
+    body: JSON.stringify({ replicaId: "device-a", sessionId: registration.sessionId })
+  });
+  assert.equal(heartbeat.status, 200);
+
+  const synchronized = await fetch(`${base}/synchronized`, {
+    method: "POST",
+    headers: auth("replica-owner"),
+    body: JSON.stringify({
+      replicaId: "device-a",
+      sessionId: registration.sessionId,
+      acknowledged: { "actor-a": 4 }
+    })
+  });
+  assert.equal(synchronized.status, 200);
+
+  const stable = await fetch(`${base}/stable-vector`, {
+    headers: { authorization: `Bearer ${token("replica-owner")}`, "x-gamelink-replica-registry-key": registrySecret }
+  });
+  assert.equal(stable.status, 200);
+  assert.deepEqual((await stable.json()).stableVector, { "actor-a": 4 });
+
+  const staleAck = await fetch(`${base}/acknowledge`, {
+    method: "POST",
+    headers: auth("replica-owner"),
+    body: JSON.stringify({
+      replicaId: "device-a",
+      sessionId: registration.sessionId,
+      acknowledged: { "actor-a": 2 }
+    })
+  });
+  assert.equal(staleAck.status, 200);
+  const afterStaleAck = await fetch(`${base}/stable-vector`, {
+    headers: { authorization: `Bearer ${token("replica-owner")}`, "x-gamelink-replica-registry-key": registrySecret }
+  });
+  assert.deepEqual((await afterStaleAck.json()).stableVector, { "actor-a": 4 });
+
+  const leave = await fetch(`${base}/unregister`, {
+    method: "POST",
+    headers: playerAuth("replica-owner"),
+    body: JSON.stringify({ replicaId: "device-a", sessionId: registration.sessionId })
+  });
+  assert.equal(leave.status, 200);
+  assert.deepEqual(await leave.json(), { accepted: true, removed: true });
+  const afterLeave = await fetch(`${base}/stable-vector`, {
+    headers: { authorization: `Bearer ${token("replica-owner")}`, "x-gamelink-replica-registry-key": registrySecret }
+  });
+  assert.deepEqual((await afterLeave.json()).stableVector, {});
+
+  const autoRegistrationResponse = await fetch(`${base}/register`, {
+    method: "POST",
+    headers: playerAuth("replica-owner"),
+    body: JSON.stringify({ replicaId: "auto-leave-device" })
+  });
+  assert.equal(autoRegistrationResponse.status, 201);
+  const autoRegistration = await autoRegistrationResponse.json();
+  const autoSynchronized = await fetch(`${base}/synchronized`, {
+    method: "POST",
+    headers: auth("replica-owner"),
+    body: JSON.stringify({ replicaId: "auto-leave-device", sessionId: autoRegistration.sessionId, acknowledged: { "actor-b": 9 } })
+  });
+  assert.equal(autoSynchronized.status, 200);
+  const beforeSocketLeave = await fetch(`${observer.httpUrl}/api/games/${gameId}/rooms/${roomId}/replicas/stable-vector`, {
+    headers: { authorization: `Bearer ${token("replica-owner")}`, "x-gamelink-replica-registry-key": registrySecret }
+  });
+  assert.deepEqual((await beforeSocketLeave.json()).stableVector, { "actor-b": 9 });
+  const socketClosed = new Promise(resolve => socket.once("close", resolve));
+  socket.close();
+  await socketClosed;
+  let cleaned = false;
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const response = await fetch(`${observer.httpUrl}/api/games/${gameId}/rooms/${roomId}/replicas/stable-vector`, {
+      headers: { authorization: `Bearer ${token("replica-owner")}`, "x-gamelink-replica-registry-key": registrySecret }
+    });
+    if (Object.keys((await response.json()).stableVector).length === 0) { cleaned = true; break; }
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  assert.equal(cleaned, true, "signaling leave must remove the player's replica leases");
+
+  const otherSocket = new WebSocket(url, { origin });
+  t.after(() => otherSocket.close());
+  await new Promise((resolve, reject) => { otherSocket.once("open", resolve); otherSocket.once("error", reject); });
+  const otherJoined = nextMessage(otherSocket);
+  otherSocket.send(JSON.stringify({ protocol: "gamelink-signaling", version: 1, type: "join", gameId, roomId, token: token("different-player") }));
+  await otherJoined;
+  const otherOwner = await fetch(`${registryUrl}/api/games/${gameId}/rooms/${roomId}/replicas/register`, {
+    method: "POST",
+    headers: playerAuth("different-player"),
+    body: JSON.stringify({ replicaId: "device-a" })
+  });
+  assert.equal(otherOwner.status, 201);
+  const otherRegistration = await otherOwner.json();
+  const otherLeave = await fetch(`${base}/unregister`, {
+    method: "POST",
+    headers: playerAuth("different-player"),
+    body: JSON.stringify({ replicaId: "device-a", sessionId: otherRegistration.sessionId })
+  });
+  assert.equal(otherLeave.status, 200);
+});
+ 
 test("PostgreSQL advisory locks serialize operations across backend instances", {
   skip: !process.env.TEST_DATABASE_URL
 }, async t => {
@@ -195,22 +508,19 @@ test("PostgreSQL advisory locks serialize operations across backend instances", 
   const roomId = randomUUID();
   const url = `${first.httpUrl}/api/games/${gameId}/rooms/${roomId}/operations`;
   const auth = { authorization: `Bearer ${token("verified-player")}`, "content-type": "application/json" };
-  const [a, b] = await Promise.all([
-    fetch(url, { method: "POST", headers: auth, body: JSON.stringify({
-      operationId: "instance-a", action: { type: "add-score", amount: 3 }
-    }) }),
-    fetch(`${second.httpUrl}/api/games/${gameId}/rooms/${roomId}/operations`, {
-      method: "POST", headers: auth, body: JSON.stringify({
-        operationId: "instance-b", action: { type: "add-score", amount: 4 }
-      })
-    })
-  ]);
-  assert.equal(a.status, 200);
-  assert.equal(b.status, 200);
+  const operations = await Promise.all(Array.from({ length: 24 }, (_, index) => {
+    const targetUrl = index % 2 === 0 ? url : second.httpUrl + "/api/games/" + gameId + "/rooms/" + roomId + "/operations";
+    return fetch(targetUrl, {
+      method: "POST",
+      headers: auth,
+      body: JSON.stringify({ operationId: "concurrent-" + index, action: { type: "add-score", amount: 1 } })
+    });
+  }));
+  assert.ok(operations.every(response => response.status === 200));
   const snapshot = await fetch(`${first.httpUrl}/api/games/${gameId}/rooms/${roomId}/snapshot`, {
     headers: { authorization: auth.authorization }
   });
   const value = await snapshot.json();
-  assert.equal(value.version, 2);
-  assert.equal(value.state.score, 7);
+  assert.equal(value.version, 24);
+  assert.equal(value.state.score, 24);
 });

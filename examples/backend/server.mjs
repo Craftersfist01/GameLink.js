@@ -7,6 +7,8 @@ import { AuthoritativeRoom, SignalingHub } from "../../dist/gamelink.js";
 import { WebSocketServer, WebSocket } from "ws";
 import { createRedisSignalingCluster } from "./redis-cluster.mjs";
 import { createPostgresRoomStore } from "./postgres-store.mjs";
+import { createPostgresReplicaStabilityStore } from "./replica-stability-store.mjs";
+import { createPostgresKeyManifestStore } from "./key-manifest-store.mjs";
 
 function positiveInteger(value, fallback, name) {
   const parsed = value === undefined || value === "" ? fallback : Number(value);
@@ -30,6 +32,19 @@ function readConfig(env) {
   if (!Number.isSafeInteger(port) || port < 0 || port > 65535) throw new TypeError("PORT must be an integer from 0 to 65535.");
   const turnUrls = (env.TURN_URLS ?? "").split(",").map(value => value.trim()).filter(Boolean);
   const turnSecret = env.TURN_SHARED_SECRET ?? "";
+  const replicaRegistrySecret = env.REPLICA_REGISTRY_SECRET ?? "";
+  const manifestPrivateKeyPkcs8 = env.GAMELINK_MANIFEST_PRIVATE_KEY ?? "";
+  const manifestPublicKeySpki = env.GAMELINK_MANIFEST_PUBLIC_KEY ?? "";
+  if (Boolean(manifestPrivateKeyPkcs8) !== Boolean(manifestPublicKeySpki)) throw new Error("GAMELINK_MANIFEST_PRIVATE_KEY and GAMELINK_MANIFEST_PUBLIC_KEY must be configured together.");
+  if ((manifestPrivateKeyPkcs8 || manifestPublicKeySpki) && !env.DATABASE_URL) throw new Error("DATABASE_URL is required when signed key manifests are enabled.");
+  const metricsEnabled = env.METRICS_ENABLED === "true";
+  const metricsToken = env.METRICS_TOKEN ?? "";
+  if (metricsEnabled && Buffer.byteLength(metricsToken, "utf8") < 32) {
+    throw new Error("METRICS_TOKEN must contain at least 32 bytes when METRICS_ENABLED=true.");
+  }
+  if (replicaRegistrySecret && Buffer.byteLength(replicaRegistrySecret, "utf8") < 32) {
+    throw new Error("REPLICA_REGISTRY_SECRET must contain at least 32 bytes when configured.");
+  }
   if (turnUrls.some(url => !/^turns?:/i.test(url))) throw new Error("TURN_URLS entries must use turn: or turns: schemes.");
   if (turnUrls.length > 0 && Buffer.byteLength(turnSecret, "utf8") < 32) {
     throw new Error("TURN_SHARED_SECRET must contain at least 32 bytes when TURN_URLS is configured.");
@@ -47,6 +62,8 @@ function readConfig(env) {
     messageRateWindowMs: positiveInteger(env.MESSAGE_RATE_WINDOW_MS, 10_000, "MESSAGE_RATE_WINDOW_MS"),
     heartbeatIntervalMs: positiveInteger(env.HEARTBEAT_INTERVAL_MS, 30_000, "HEARTBEAT_INTERVAL_MS"),
     turnUrls, turnSecret, turnTtlSeconds: positiveInteger(env.TURN_TTL_SECONDS, 600, "TURN_TTL_SECONDS"),
+    replicaRegistrySecret, manifestPrivateKeyPkcs8, manifestPublicKeySpki,
+    metricsEnabled, metricsToken,
     redisUrl: env.REDIS_URL ?? "",
     databaseUrl: env.DATABASE_URL ?? "",
     databaseSsl: env.DATABASE_SSL === "true",
@@ -142,20 +159,51 @@ function validRouteId(value) {
   return typeof value === "string" && value.length > 0 && value.length <= 128;
 }
 
+function scopedReplicaPrefix(playerId) {
+  return createHash("sha256").update(playerId).digest("hex").slice(0, 32) + ":";
+}
+
+function scopedReplicaId(playerId, replicaId) {
+  if (typeof replicaId !== "string" || !/^[a-zA-Z0-9._-]{1,95}$/.test(replicaId)) {
+    throw new TypeError("replicaId must be 1-95 characters using letters, numbers, dot, underscore or hyphen.");
+  }
+  return scopedReplicaPrefix(playerId) + replicaId;
+}
+
 export function createBackendServer({ env = process.env, logger = console } = {}) {
   const config = readConfig(env);
   const socketsPerIp = new Map();
   const sockets = new Set();
+  const httpRequestCounts = new Map();
   let cluster;
   let roomStore;
+  let replicaStabilityStore;
+  let keyManifestStore;
   let hub;
   let rulesPromise;
   let initialization;
   const snapshotSubscribers = new Map();
+  const keyManifestSubscribers = new Map();
+  const localRoomMembers = new Map();
+  const replicaCleanupTasks = new Set();
   let unsubscribeClusterSnapshots;
 
   function roomEventKey(gameId, roomId) {
     return createHash("sha256").update(JSON.stringify([gameId, roomId])).digest("hex");
+  }
+
+  function trackLocalRoomMember(context, joined) {
+    const key = roomEventKey(context.gameId, context.roomId);
+    const members = localRoomMembers.get(key) ?? new Set();
+    if (joined) members.add(context.playerId);
+    else members.delete(context.playerId);
+    if (members.size === 0) localRoomMembers.delete(key);
+    else localRoomMembers.set(key, members);
+  }
+
+  async function isRoomMember(gameId, roomId, playerId) {
+    if (cluster?.isMember) return cluster.isMember({ gameId, roomId }, playerId);
+    return localRoomMembers.get(roomEventKey(gameId, roomId))?.has(playerId) ?? false;
   }
 
   function writeSnapshotEvent(subscriber, snapshot) {
@@ -180,6 +228,29 @@ export function createBackendServer({ env = process.env, logger = console } = {}
     }
   }
 
+  
+  function writeKeyManifestEvent(subscriber, envelope) {
+    if (subscriber.closed || envelope.manifest.sequence <= subscriber.lastSequence) return;
+    subscriber.lastSequence = envelope.manifest.sequence;
+    subscriber.response.write("id: " + envelope.manifest.sequence + "\nevent: key-manifest\ndata: " + JSON.stringify(envelope) + "\n\n");
+  }
+
+  function broadcastKeyManifest(playerId, envelope) {
+    const subscribers = keyManifestSubscribers.get(playerId) ?? [];
+    for (const subscriber of subscribers) {
+      if (!subscriber.ready) subscriber.pending.push(envelope);
+      else writeKeyManifestEvent(subscriber, envelope);
+    }
+  }
+
+  async function publishKeyManifest(playerId, envelope) {
+    broadcastKeyManifest(playerId, envelope);
+    if (cluster?.publishKeyManifest) {
+      try { await cluster.publishKeyManifest({ playerId, envelope }); }
+      catch (error) { logger.error?.("[GameLink key manifest publish]", error); }
+    }
+  }
+
   async function initialize() {
     if (initialization) return initialization;
     initialization = (async () => {
@@ -187,6 +258,14 @@ export function createBackendServer({ env = process.env, logger = console } = {}
       if (config.databaseUrl) {
         roomStore = createPostgresRoomStore(config.databaseUrl, { ssl: config.databaseSsl });
         await roomStore.ensureSchema();
+        replicaStabilityStore = createPostgresReplicaStabilityStore(config.databaseUrl, { ssl: config.databaseSsl });
+        await replicaStabilityStore.ensureSchema();
+        if (config.manifestPrivateKeyPkcs8) {
+          keyManifestStore = createPostgresKeyManifestStore(config.databaseUrl, {
+            privateKeyPkcs8: config.manifestPrivateKeyPkcs8, publicKeySpki: config.manifestPublicKeySpki, ssl: config.databaseSsl
+          });
+          await keyManifestStore.ensureSchema();
+        }
       }
       hub = new SignalingHub({
         authenticate: token => verifyPlayerToken(token, config.secret),
@@ -202,12 +281,24 @@ export function createBackendServer({ env = process.env, logger = console } = {}
         unsubscribeClusterSnapshots = cluster.subscribe(event => {
           if (event.kind === "snapshot" && event.gameId && event.roomId && event.snapshot) {
             broadcastSnapshot(event.gameId, event.roomId, event.snapshot);
+          } else if (event.kind === "key-manifest" && event.playerId && event.envelope) {
+            broadcastKeyManifest(event.playerId, event.envelope);
           }
         });
       }
       hub.on("error", event => logger.error?.("[GameLink signaling]", event.error));
-      hub.on("join", context => logger.info?.("[GameLink join]", context.gameId, context.roomId, context.playerId));
-      hub.on("leave", context => logger.info?.("[GameLink leave]", context.gameId, context.roomId, context.playerId));
+      hub.on("join", context => { trackLocalRoomMember(context, true); logger.info?.("[GameLink join]", context.gameId, context.roomId, context.playerId); });
+      hub.on("leave", context => {
+        trackLocalRoomMember(context, false);
+        logger.info?.("[GameLink leave]", context.gameId, context.roomId, context.playerId);
+        if (replicaStabilityStore) {
+          const task = replicaStabilityStore.unregisterOwner(
+            context.gameId, context.roomId, scopedReplicaPrefix(context.playerId)
+          ).catch(error => logger.error?.("[GameLink replica leave cleanup]", error))
+            .finally(() => replicaCleanupTasks.delete(task));
+          replicaCleanupTasks.add(task);
+        }
+      });
     })();
     try { await initialization; } catch (error) { initialization = undefined; throw error; }
   }
@@ -265,7 +356,7 @@ export function createBackendServer({ env = process.env, logger = console } = {}
     if (request.method === "OPTIONS" && request.url?.startsWith("/api/")) {
       response.writeHead(204, {
         "access-control-allow-origin": origin || "",
-        "access-control-allow-methods": "GET, POST, OPTIONS",
+        "access-control-allow-methods": "GET, POST, DELETE, OPTIONS",
         "access-control-allow-headers": "Authorization, Content-Type",
         "access-control-max-age": "600",
         vary: "Origin"
@@ -273,17 +364,169 @@ export function createBackendServer({ env = process.env, logger = console } = {}
       response.end();
       return;
     }
+    if (request.method === "GET" && request.url === "/metrics") {
+      if (!config.metricsEnabled) { sendJson(response, 404, { error: "Not found." }); return; }
+      const bearer = /^Bearer (.+)$/.exec(request.headers.authorization || "");
+      const expected = Buffer.from(config.metricsToken, "utf8");
+      const actual = Buffer.from(bearer?.[1] ?? "", "utf8");
+      if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) {
+        sendJson(response, 401, { error: "Metrics bearer token required." });
+        return;
+      }
+      const snapshotSubscriberCount = [...snapshotSubscribers.values()]
+        .reduce((total, subscribers) => total + subscribers.size, 0);
+      const lines = [
+        "# HELP gamelink_backend_up Backend process is running.",
+        "# TYPE gamelink_backend_up gauge",
+        "gamelink_backend_up 1",
+        "# HELP gamelink_backend_websocket_connections Active WebSocket connections.",
+        "# TYPE gamelink_backend_websocket_connections gauge",
+        "gamelink_backend_websocket_connections " + sockets.size,
+        "# HELP gamelink_backend_snapshot_subscribers Active SSE snapshot subscribers.",
+        "# TYPE gamelink_backend_snapshot_subscribers gauge",
+        "gamelink_backend_snapshot_subscribers " + snapshotSubscriberCount,
+        "# HELP gamelink_backend_signaling_rooms Active signaling rooms.",
+        "# TYPE gamelink_backend_signaling_rooms gauge",
+        "gamelink_backend_signaling_rooms " + (hub?.roomCount ?? 0),
+        "# HELP gamelink_backend_signaling_clients Active signaling clients.",
+        "# TYPE gamelink_backend_signaling_clients gauge",
+        "gamelink_backend_signaling_clients " + (hub?.clientCount ?? 0),
+        "# HELP gamelink_backend_database_connected PostgreSQL connection configured.",
+        "# TYPE gamelink_backend_database_connected gauge",
+        "gamelink_backend_database_connected " + (roomStore ? 1 : 0),
+        "# HELP gamelink_backend_redis_connected Redis connection configured.",
+        "# TYPE gamelink_backend_redis_connected gauge",
+        "gamelink_backend_redis_connected " + (cluster ? 1 : 0),
+        "# HELP gamelink_backend_replica_registry_enabled Trusted replica registry configured.",
+        "# TYPE gamelink_backend_replica_registry_enabled gauge",
+        "gamelink_backend_replica_registry_enabled " + (replicaStabilityStore && config.replicaRegistrySecret ? 1 : 0),
+        "# HELP gamelink_process_uptime_seconds Process uptime in seconds.",
+        "# TYPE gamelink_process_uptime_seconds gauge",
+        "gamelink_process_uptime_seconds " + process.uptime(),
+        "# HELP gamelink_process_resident_memory_bytes Resident memory in bytes.",
+        "# TYPE gamelink_process_resident_memory_bytes gauge",
+        "gamelink_process_resident_memory_bytes " + process.memoryUsage().rss,
+        "# HELP gamelink_http_requests_total Completed HTTP requests by method, route and status.",
+        "# TYPE gamelink_http_requests_total counter"
+      ];
+      for (const [key, count] of httpRequestCounts) {
+        const [method, route, status] = key.split("|");
+        lines.push('gamelink_http_requests_total{method="' + method + '",route="' + route + '",status="' + status + '"} ' + count);
+      }
+      response.writeHead(200, {
+        "content-type": "text/plain; version=0.0.4; charset=utf-8",
+        "cache-control": "no-store"
+      });
+      response.end(lines.join("\n") + "\n");
+      return;
+    }
     if (request.method === "GET" && request.url === "/health") {
       sendJson(response, 200, {
         status: "ok",
         signaling: { rooms: hub?.roomCount ?? 0, clients: hub?.clientCount ?? 0 },
         redis: cluster ? "connected" : "not-configured",
-        database: roomStore ? "connected" : "not-configured"
+        database: roomStore ? "connected" : "not-configured",
+        replicaStability: !replicaStabilityStore ? "not-configured" : config.replicaRegistrySecret ? "enabled" : "service-key-required"
       });
       return;
     }
 
-    const match = /^\/api\/games\/([^/]+)\/rooms\/([^/]+)\/(snapshot|operations|events)$/.exec(request.url || "");
+    const publicManifestEventsMatch = /^\/api\/players\/([^/]+)\/key-manifest\/events$/.exec(request.url || "");
+    const publicManifestMatch = /^\/api\/players\/([^/]+)\/key-manifest$/.exec(request.url || "");
+    const ownManifestMatch = /^\/api\/me\/key-manifest(?:\/([^/]+))?$/.exec(request.url || "");
+    if (publicManifestMatch || publicManifestEventsMatch || ownManifestMatch) {
+      const bearer = /^Bearer (.+)$/.exec(request.headers.authorization || "");
+      if (!bearer) { sendJson(response, 401, { error: "Bearer token required." }, origin); return; }
+      let identity;
+      try { identity = verifyPlayerToken(bearer[1], config.secret); }
+      catch { sendJson(response, 401, { error: "Authentication failed." }, origin); return; }
+      if (!keyManifestStore) {
+        sendJson(response, 503, { error: "Signed key manifest service is not configured." }, origin);
+        return;
+      }
+      if (cluster?.consumeRateLimit) {
+        try {
+          const allowed = await cluster.consumeRateLimit(`key-manifest:${identity.playerId}`, 60, 60_000);
+          if (!allowed) { sendJson(response, 429, { error: "Rate limit exceeded." }, origin); return; }
+        } catch (error) {
+          logger.error?.("[GameLink key manifest rate limit]", error);
+          sendJson(response, 503, { error: "Rate limiter unavailable." }, origin);
+          return;
+        }
+      }
+      try {
+        if ((publicManifestMatch || publicManifestEventsMatch) && request.method === "GET") {
+          const playerId = decodeURIComponent((publicManifestMatch || publicManifestEventsMatch)[1]);
+          if (!validRouteId(playerId)) { sendJson(response, 400, { error: "Invalid player ID." }, origin); return; }
+          if (publicManifestEventsMatch) {
+            const subscriber = { response, ready: false, pending: [], lastSequence: -1, closed: false };
+            const subscribers = keyManifestSubscribers.get(playerId) ?? new Set();
+            if (subscribers.size >= 100) { sendJson(response, 429, { error: "Too many key manifest subscribers." }, origin); return; }
+            subscribers.add(subscriber);
+            keyManifestSubscribers.set(playerId, subscribers);
+            let keepAlive;
+            const cleanup = () => {
+              if (subscriber.closed) return;
+              subscriber.closed = true;
+              if (keepAlive) clearInterval(keepAlive);
+              subscribers.delete(subscriber);
+              if (subscribers.size === 0) keyManifestSubscribers.delete(playerId);
+            };
+            response.on("close", cleanup);
+            response.writeHead(200, {
+              "content-type": "text/event-stream; charset=utf-8",
+              "cache-control": "no-cache, no-transform",
+              connection: "keep-alive",
+              "x-accel-buffering": "no",
+              ...(origin ? { "access-control-allow-origin": origin, vary: "Origin" } : {})
+            });
+            response.write("retry: 2000\\n\\n");
+            keepAlive = setInterval(() => {
+              if (!subscriber.closed) response.write(": keep-alive\\n\\n");
+            }, 20_000);
+            keepAlive.unref?.();
+            const current = await keyManifestStore.get(playerId);
+            if (!current) { response.end(); return; }
+            await publishKeyManifest(playerId, current);
+            if (subscriber.closed) return;
+            writeKeyManifestEvent(subscriber, current);
+            subscriber.ready = true;
+            for (const pending of subscriber.pending) writeKeyManifestEvent(subscriber, pending);
+            subscriber.pending.length = 0;
+            return;
+          }
+          const envelope = await keyManifestStore.get(playerId);
+          if (!envelope) { sendJson(response, 404, { error: "No key manifest exists for this player." }, origin); return; }
+          await publishKeyManifest(playerId, envelope);
+          sendJson(response, 200, envelope, origin);
+          return;
+        }
+        if (ownManifestMatch && !ownManifestMatch[1] && request.method === "POST") {
+          const body = await readJsonBody(request, config.maxApiBodyBytes);
+          const envelope = await keyManifestStore.publish(identity.playerId, body.keyId, body.publicKeySpki, body.proof);
+          await publishKeyManifest(identity.playerId, envelope);
+          sendJson(response, 200, envelope, origin);
+          return;
+        }
+        if (ownManifestMatch && ownManifestMatch[1] && request.method === "DELETE") {
+          const keyId = decodeURIComponent(ownManifestMatch[1]);
+          const envelope = await keyManifestStore.revoke(identity.playerId, keyId);
+          await publishKeyManifest(identity.playerId, envelope);
+          sendJson(response, 200, envelope, origin);
+          return;
+        }
+        sendJson(response, 405, { error: "Method not allowed." }, origin);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        const status = error?.statusCode ?? (error instanceof TypeError || error instanceof RangeError ? 400
+          : /proof-of-possession/i.test(message) ? 403
+          : /not active|cannot be rebound|revoked key ID/i.test(message) ? 409 : 500);
+        sendJson(response, status, { error: status >= 500 ? "Internal server error." : message }, origin);
+      }
+      return;
+    }
+
+    const match = /^\/api\/games\/([^/]+)\/rooms\/([^/]+)\/(snapshot|operations|events|replicas\/(?:register|unregister|heartbeat|synchronized|acknowledge|stable-vector))$/.exec(request.url || "");
     if (!match) { sendJson(response, 404, { error: "Not found." }); return; }
     let gameId;
     let roomId;
@@ -302,6 +545,24 @@ export function createBackendServer({ env = process.env, logger = console } = {}
     try { identity = verifyPlayerToken(bearer[1], config.secret); }
     catch { sendJson(response, 401, { error: "Authentication failed." }, origin); return; }
 
+    if (match[3].startsWith("replicas/")) {
+      const action = match[3].slice("replicas/".length);
+      if (["synchronized", "acknowledge", "stable-vector"].includes(action)) {
+        const expected = Buffer.from(config.replicaRegistrySecret, "utf8");
+        const provided = Buffer.from(
+          typeof request.headers["x-gamelink-replica-registry-key"] === "string"
+            ? request.headers["x-gamelink-replica-registry-key"] : "",
+          "utf8"
+        );
+        if (expected.length < 32 || provided.length !== expected.length || !timingSafeEqual(provided, expected)) {
+          sendJson(response, config.replicaRegistrySecret ? 403 : 503, {
+            error: config.replicaRegistrySecret ? "Replica registry service authentication failed." : "Replica registry service actions are disabled."
+          }, origin);
+          return;
+        }
+      }
+    }
+
     if (cluster?.consumeRateLimit) {
       try {
         const allowed = await cluster.consumeRateLimit(`api:${request.socket.remoteAddress || "unknown"}`, 120, 60_000);
@@ -314,6 +575,63 @@ export function createBackendServer({ env = process.env, logger = console } = {}
     }
 
     try {
+      if (match[3].startsWith("replicas/")) {
+        if (!replicaStabilityStore) {
+          sendJson(response, 503, { error: "Replica stability API requires DATABASE_URL." }, origin);
+          return;
+        }
+        const action = match[3].slice("replicas/".length);
+        if (["register", "heartbeat", "synchronized", "acknowledge"].includes(action)
+          && !(await isRoomMember(gameId, roomId, identity.playerId))) {
+          sendJson(response, 403, { error: "Player must be an active member of this game room." }, origin);
+          return;
+        }
+        if (action === "stable-vector" && request.method === "GET") {
+          const stableVector = await replicaStabilityStore.getStableVector(gameId, roomId);
+          sendJson(response, 200, { stableVector }, origin);
+          return;
+        }
+        if (request.method !== "POST") {
+          sendJson(response, 405, { error: "Method not allowed." }, origin);
+          return;
+        }
+        const body = await readJsonBody(request, config.maxApiBodyBytes);
+        const replicaId = scopedReplicaId(identity.playerId, body.replicaId);
+        if (action === "register") {
+          const registration = await replicaStabilityStore.register(gameId, roomId, replicaId);
+          sendJson(response, 201, { replicaId: body.replicaId, ...registration }, origin);
+          return;
+        }
+        if (typeof body.sessionId !== "string" || body.sessionId.length < 16 || body.sessionId.length > 256) {
+          sendJson(response, 400, { error: "A valid replica sessionId is required." }, origin);
+          return;
+        }
+        if (action === "unregister") {
+          const removed = await replicaStabilityStore.unregister(gameId, roomId, replicaId, body.sessionId);
+          sendJson(response, 200, { accepted: true, removed }, origin);
+          return;
+        }
+        if (action === "heartbeat") {
+          const expiresAt = await replicaStabilityStore.heartbeat(gameId, roomId, replicaId, body.sessionId);
+          sendJson(response, 200, { expiresAt }, origin);
+          return;
+        }
+        if (action === "synchronized" || action === "acknowledge") {
+          if (!body.acknowledged || typeof body.acknowledged !== "object" || Array.isArray(body.acknowledged)) {
+            sendJson(response, 400, { error: "acknowledged must be an actor watermark object." }, origin);
+            return;
+          }
+          if (action === "synchronized") {
+            await replicaStabilityStore.markSynchronized(gameId, roomId, replicaId, body.sessionId, body.acknowledged);
+          } else {
+            await replicaStabilityStore.acknowledge(gameId, roomId, replicaId, body.sessionId, body.acknowledged);
+          }
+          sendJson(response, 200, { accepted: true }, origin);
+          return;
+        }
+        sendJson(response, 404, { error: "Not found." }, origin);
+        return;
+      }
       if (match[3] === "events" && request.method === "GET") {
         const key = roomEventKey(gameId, roomId);
         const subscriber = { response, ready: false, pending: [], lastVersion: -1, closed: false };
@@ -375,8 +693,8 @@ export function createBackendServer({ env = process.env, logger = console } = {}
       sendJson(response, 405, { error: "Method not allowed." }, origin);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      const status = error?.statusCode ?? (/Version conflict/.test(message) ? 409
-        : /not authorized/i.test(message) ? 403
+      const status = error?.statusCode ?? (/Version conflict|already has an active session/i.test(message) ? 409
+        : /not authorized|missing, expired or fenced/i.test(message) ? 403
         : error instanceof TypeError || error instanceof RangeError ? 400 : 500);
       if (response.headersSent) response.destroy();
       else sendJson(response, status, { error: status >= 500 ? "Internal server error." : message }, origin);
@@ -384,6 +702,15 @@ export function createBackendServer({ env = process.env, logger = console } = {}
   }
 
   const server = createServer((request, response) => {
+    response.once("finish", () => {
+      const path = (request.url || "/").split("?")[0];
+      const route = path === "/health" ? "/health"
+        : path === "/metrics" ? "/metrics"
+        : path.startsWith("/api/games/") ? "/api/games/:gameId/rooms/:roomId/:action"
+        : path === "/signaling" ? "/signaling" : "other";
+      const key = (request.method || "GET") + "|" + route + "|" + response.statusCode;
+      httpRequestCounts.set(key, (httpRequestCounts.get(key) ?? 0) + 1);
+    });
     void handleHttp(request, response).catch(error => {
       logger.error?.("[GameLink HTTP]", error);
       if (!response.headersSent) sendJson(response, 500, { error: "Internal server error." });
@@ -467,12 +794,19 @@ export function createBackendServer({ env = process.env, logger = console } = {}
         for (const subscriber of subscribers) subscriber.response.end();
       }
       snapshotSubscribers.clear();
+      for (const subscribers of keyManifestSubscribers.values()) {
+        for (const subscriber of subscribers) subscriber.response.end();
+      }
+      keyManifestSubscribers.clear();
       if (hub) await hub.close();
       else if (cluster) await cluster.close();
       for (const ws of sockets) ws.terminate();
       await new Promise(resolveClose => wss.close(() => resolveClose()));
       if (server.listening) await new Promise((resolveClose, reject) =>
         server.close(error => error ? reject(error) : resolveClose()));
+      await Promise.all([...replicaCleanupTasks]);
+      if (keyManifestStore) await keyManifestStore.close();
+      if (replicaStabilityStore) await replicaStabilityStore.close();
       if (roomStore) await roomStore.close();
       else if (cluster) await cluster.close();
     }

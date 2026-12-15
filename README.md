@@ -35,7 +35,7 @@ GameLink.js provides a consistent foundation for local persistence, browser-game
 - Optional origin signatures, peer allowlists, origin authorization and bounded state/relay limits.
 
 ```ts
-import { MeshCrdtSync, Room } from "./src";
+import { MeshCrdtSync, Room } from "@gamelink-js/core";
 
 const room = new Room({ gameId: "my-game", roomId: "match-1", localPlayerId: "player-a" });
 // Attach already-negotiated PeerConnections to this Room.
@@ -58,6 +58,8 @@ G-Counter and OR-Set are state-based CRDTs: their merge operations are associati
 
 The tracker is a state machine, not a distributed database. In multi-process deployments, persist `exportSnapshot()` atomically in a trusted shared store and serialize concurrent membership/acknowledgement changes with a database transaction or distributed lock. Do not use independent in-memory trackers on separate servers. The application must authenticate replica sessions and only acknowledge watermarks after the corresponding tombstone state has actually been observed. Configure a unique persistent replicaId per installation; never reuse it after losing that installation's CRDT state.
 
+The reference backend wires replica registration and heartbeat to live signaling-room membership: a player can register after joining, but the backend rejects registration or heartbeat if the player is not currently in that room. Redis deployments check the shared room directory, so this also works across backend instances. The backend automatically removes all of that player's room leases when the signaling room emits a leave event; `POST /api/games/:gameId/rooms/:roomId/replicas/unregister` is also available for explicit device cleanup. Only trusted game-server code holding `REPLICA_REGISTRY_SECRET` may call `synchronized`, `acknowledge` or `stable-vector`; never expose that secret to browser clients. The game server must still apply the full CRDT snapshot durably before calling `synchronized`, and must derive acknowledgement vectors from durable CRDT state.
+
 Mesh gossip sends incremental deltas after local changes and full snapshots to newly ready peers or when syncNow() is called. Deltas are CRDT joins, so duplicate or reordered delivery is safe. Mesh forwarding relays through the Room graph, but it does not discover peers or establish WebRTC connections.
 
 To compact OR-Set tombstones, pass a stable vector maintained by your application:
@@ -77,7 +79,7 @@ Security is application-configured. `requireSignatures` should be enabled with c
 Use `PersistentMeshCrdtSync` when CRDT state must survive a page reload:
 
 ```ts
-import { Database, PersistentMeshCrdtSync } from "./src";
+import { Database, PersistentMeshCrdtSync } from "@gamelink-js/core";
 
 const db = await Database.open({ name: "my-game", adapter: "indexeddb" });
 const durableMesh = await PersistentMeshCrdtSync.open(room, db, {
@@ -106,7 +108,7 @@ The wrapper loads the game/room-scoped snapshot before exposing the CRDT API and
 - Scoreboard: local integer scores and deterministic ranking.
 
 ```ts
-import { ChatService, GameTimer, Scoreboard, TeamService, TurnManager } from "./src";
+import { ChatService, GameTimer, Scoreboard, TeamService, TurnManager } from "@gamelink-js/core";
 
 const chat = new ChatService(room);
 chat.on("message", ({ message }) => console.log(message.playerId, message.text));
@@ -138,7 +140,7 @@ Chat uses the Room reliable channel. Team, turn and score helpers are local stat
 - `AuthoritativeRoom`: serialized state transitions, per-action authorization, optimistic version checks, bounded idempotency and optional durable snapshots.
 
 ```ts
-import { AuthoritativeRoom, SignalingHub } from "./src";
+import { AuthoritativeRoom, SignalingHub } from "@gamelink-js/core";
 
 const signaling = new SignalingHub({
   authenticate: token => verifySessionToken(token),
@@ -205,13 +207,43 @@ The client only carries a short-lived bearer token. Game rules and authorization
 
 ## Installation
 
-The package is not published to npm yet. Clone the repository to work with the current source:
+The package is not published to npm yet. You can install the current GitHub version directly (the `prepare` script builds the distributable files during installation):
+
+```sh
+npm install github:Craftersfist01/GameLink.js#main
+```
+
+For repository development, clone the source instead:
 
 ```sh
 git clone https://github.com/Craftersfist01/GameLink.js.git
 cd GameLink.js
 npm install
 ```
+
+### Plain HTML (without a bundler)
+
+After installing GameLink.js in your project, load the standalone browser bundle with a normal script tag. No React, Vue, Vite or other bundler is required:
+
+```html
+<script src="./node_modules/@gamelink-js/core/dist/gamelink.global.js"></script>
+<script>
+  (async () => {
+    const { GameLink } = window.GameLink;
+    const game = new GameLink({
+      gameId: "my-html-game",
+      database: { adapter: "indexeddb" }
+    });
+
+    await game.init();
+    const players = game.db.collection("players");
+    await players.set("player-1", { name: "Ada", score: 0 });
+    console.log(await players.get("player-1"));
+  })().catch(console.error);
+</script>
+```
+
+Serve the HTML through localhost or HTTPS. IndexedDB requires a browser origin with storage support. If you only need temporary in-memory state, use `database: { adapter: "memory" }`. WebRTC features additionally require browser support for `RTCPeerConnection`; they do not require a GameLink server when you exchange signaling data manually (for example, with QR codes).
 
 ## Development
 
@@ -239,7 +271,7 @@ The Vite demo is served on port `4173`. The static demo build is written to `exa
 The following example illustrates the current typed collection API:
 
 ```ts
-import { GameLink } from "./src";
+import { GameLink } from "@gamelink-js/core";
 
 interface Player {
   name: string;
@@ -305,7 +337,7 @@ const db = await Database.open({
 A peer connection uses an offer/answer exchange. The application is responsible for transferring the signaling strings between devices.
 
 ```ts
-import { PeerConnection } from "./src";
+import { PeerConnection } from "@gamelink-js/core";
 
 const host = new PeerConnection({
   gameId: "my-game",
@@ -348,7 +380,7 @@ An ACK means the remote GameLink transport accepted the message envelope. It doe
 ### Durable reliable messages
 
 ```ts
-import { ReliableOutbox } from "./src";
+import { ReliableOutbox } from "@gamelink-js/core";
 
 const outbox = new ReliableOutbox(game.db, {
   gameId: "my-game",
@@ -374,7 +406,7 @@ The SDK returns signaling strings; the application supplies the QR encoder or si
 ### Automatic peer reconnection
 
 ```ts
-import { ReconnectManager } from "./src";
+import { ReconnectManager } from "@gamelink-js/core";
 
 const reconnect = new ReconnectManager(peer, {
   outbox,
@@ -402,7 +434,7 @@ The manager retries after `disconnected` or `failed` states using bounded expone
 `StateSync` synchronizes a bounded key/value state with one connected peer. Local changes are sent as reliable operations; peers exchange snapshots when the data channels become ready.
 
 ```ts
-import { StateSync } from "./src";
+import { StateSync } from "@gamelink-js/core";
 
 const sync = new StateSync(peer);
 sync.on("change", ({ key, deleted, value, source }) => {
@@ -423,7 +455,7 @@ Conflicts use deterministic last-write-wins ordering by Lamport clock, then acto
 A `Room` manages peers after their WebRTC connections have been negotiated. It provides host-side peer management and message routing; it does not discover or connect players by itself.
 
 ```ts
-import { Room } from "./src";
+import { Room } from "@gamelink-js/core";
 
 const room = new Room({ gameId: "my-game", roomId: "room-1", localPlayerId: "host", maxPeers: 4 });
 room.attachPeer("guest-1", guestPeer);
@@ -490,7 +522,58 @@ These are possible future milestones, not capabilities to assume are available t
 - [Current API](./docs/API.md)
 - [Network and trust boundaries](./docs/NETWORK-AND-TRUST.md)
 - [Project context for contributors and AI agents](./PROJECT_CONTEXT.md)
+- [Implementierungsplan und Roadmap](./IMPLEMENTATION-PLAN.md)
+- [Platform strategy and adapter requirements](./docs/PLATFORM-STRATEGY.md)
+- [Plain HTML example](./examples/html/index.html)
 
 ## License
 
 MIT. See [LICENSE](./LICENSE).
+
+
+## Deployment
+
+A simple Docker Compose reference stack for the signaling/authoritative backend, PostgreSQL and Redis is provided in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). For a public deployment with Caddy-managed HTTPS and optional coturn, use [deploy/README.md](deploy/README.md). It is a starting point only: terminate TLS at a reverse proxy, keep database/cache ports private, configure backups and monitoring, and deploy coturn separately for real-world ICE relay.
+
+
+## Signed CRDT frames and key rotation
+
+For authenticated mesh gossip, configure `MeshCrdtSync` with `requireSignatures: true` and the callbacks from `Ed25519FrameKeyring`:
+
+```ts
+const { keyring, publicKeySpki } = await Ed25519FrameKeyring.generate(playerId, "key-2026-01");
+// Publish publicKeySpki through your authenticated, trusted key-distribution channel.
+const sync = new MeshCrdtSync(room, {
+  requireSignatures: true,
+  signPayload: payload => keyring.signPayload(payload),
+  verifyPayload: (originId, payload, signature) =>
+    keyring.verifyPayload(originId, payload, signature)
+});
+```
+
+A peer's public key must be authenticated out of band before calling `trustPublicKey`. Never trust a key supplied by the same peer whose messages it is meant to verify. During rotation, trust the new key ID first, switch the sender, then revoke the old key ID. The keyring does not provide account authentication, key distribution, revocation broadcasts or secure private-key persistence; integrate those with your server/platform keystore. Ed25519 requires WebCrypto support.
+
+For application-managed key distribution, `SignedKeyManifestAuthority` signs versioned manifests and `SignedKeyManifestVerifier` verifies them against a pinned authority public key before applying trusted keys and revocations to a keyring. Manifests include an expiry and monotonically increasing per-player sequence to reject expired or replayed manifests. The verifier exposes `exportState()` and `restoreState()` for durable anti-rollback/revocation storage; restore this state before accepting manifests after a restart. The signer exposes `provisioningPrivateKeyPkcs8` once generated: store it immediately in a server-side secret manager/HSM, discard the in-memory provisioning string, and rehydrate with `SignedKeyManifestAuthority.importPrivateKey`. Never ship the signing key to clients.
+
+The reference backend also exposes a PostgreSQL-backed signed key manifest service when `GAMELINK_MANIFEST_PRIVATE_KEY` and `GAMELINK_MANIFEST_PUBLIC_KEY` are configured. They are base64url-encoded DER PKCS#8 private and SPKI public keys and must form a matching Ed25519 pair. Keep the private key in a server-side secret manager; never expose it to browsers.
+
+- `POST /api/me/key-manifest` with `{ "keyId": "...", "publicKeySpki": "...", "proof": "..." }` publishes the authenticated player's key. `proof` is a base64url Ed25519 signature by that key over `GameLink-Key-Registration\n{playerId}\n{keyId}\n{publicKeySpki}`.
+- `DELETE /api/me/key-manifest/:keyId` revokes one of that player's active keys.
+- `GET /api/players/:playerId/key-manifest` retrieves the signed manifest.
+- `GET /api/players/:playerId/key-manifest/events` streams updates over SSE; Redis Pub/Sub forwards them between backend instances when clustering is enabled.
+
+Clients must pin the authority public key out of band and pass each envelope to `SignedKeyManifestVerifier.apply()`. Persist `exportState()` and restore it before accepting manifests after restart. A signed manifest proves that the configured authority approved the keys; it does not replace account authorization or secure storage of the authority private key.
+
+
+For protected Prometheus metrics, Grafana dashboards and PostgreSQL backup/restore scripts, see [deploy/monitoring/README.md](deploy/monitoring/README.md). Monitoring is opt-in and its ports are localhost-only by default.
+
+
+## Replica lifecycle and key persistence
+
+The SDK now includes `ReplicaStabilityClient` for player-authenticated registration, automatic lease heartbeats and explicit unregister. Trusted game-server code must use the backend-only helper in `examples/backend/replica-stability-service-client.mjs` for `synchronized`, `acknowledge` and `stable-vector`; never expose `REPLICA_REGISTRY_SECRET` to clients. The application must supply actor watermarks from its own durable operation protocol—do not derive them by combining G-Counter and OR-Set state maxima. See [Replica lifecycle and durable acknowledgements](docs/REPLICA-LIFECYCLE.md) for the full integration contract.
+
+
+The repository contains a standalone [plain HTML consumer example](examples/html/README.md). It installs the local package and loads the IIFE bundle directly without a framework or bundler.
+
+
+The `SignedKeyManifestClient` wraps authenticated manifest retrieval, SSE updates, key publication and revocation. Its envelopes must still be verified with a pinned `SignedKeyManifestVerifier`; see [the lifecycle guide](docs/REPLICA-LIFECYCLE.md).

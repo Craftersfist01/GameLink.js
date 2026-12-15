@@ -120,6 +120,32 @@ export class ReplicaStabilityTracker {
     return { epoch: this.epoch, requiresSnapshot: true };
   }
 
+  /** Remove a replica on an authenticated room leave; stale sessions are fenced. */
+  unregister(replicaId: string, sessionId: string): boolean {
+    validIdentifier(replicaId, "replicaId");
+    this.expire();
+    const member = this.members.get(replicaId);
+    if (!member) return false;
+    if (member.sessionId !== sessionId) throw new Error("Replica session is missing, expired or fenced.");
+    if (this.epoch >= Number.MAX_SAFE_INTEGER) throw new RangeError("Replica membership epoch is exhausted.");
+    this.members.delete(replicaId);
+    this.epoch += 1;
+    return true;
+  }
+
+  /** Remove every installation belonging to one authenticated player on room leave. */
+  unregisterOwner(replicaIdPrefix: string): number {
+    if (typeof replicaIdPrefix !== "string" || !/^[a-f0-9]{32}:$/.test(replicaIdPrefix)) {
+      throw new TypeError("replicaIdPrefix must be a server-derived owner namespace.");
+    }
+    const matches = [...this.members.keys()].filter(replicaId => replicaId.startsWith(replicaIdPrefix));
+    if (matches.length === 0) return 0;
+    if (this.epoch >= Number.MAX_SAFE_INTEGER) throw new RangeError("Replica membership epoch is exhausted.");
+    for (const replicaId of matches) this.members.delete(replicaId);
+    this.epoch += 1;
+    return matches.length;
+  }
+
   heartbeat(replicaId: string, sessionId: string): number {
     const member = this.requireMember(replicaId, sessionId);
     member.expiresAt = this.now() + this.leaseMs;
@@ -169,12 +195,13 @@ export class ReplicaStabilityTracker {
   /** Remove expired leases and return their replica IDs. */
   expire(now = this.now()): string[] {
     if (!Number.isSafeInteger(now) || now < 0) throw new RangeError("now must be a non-negative safe integer.");
-    const expired: string[] = [];
-    for (const [replicaId, member] of this.members) {
-      if (member.expiresAt <= now) {
-        this.members.delete(replicaId);
-        expired.push(replicaId);
-      }
+    const expired = [...this.members.values()]
+      .filter(member => member.expiresAt <= now)
+      .map(member => member.replicaId);
+    if (expired.length > 0) {
+      if (this.epoch >= Number.MAX_SAFE_INTEGER) throw new RangeError("Replica membership epoch is exhausted.");
+      for (const replicaId of expired) this.members.delete(replicaId);
+      this.epoch += 1;
     }
     return expired;
   }

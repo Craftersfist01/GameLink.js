@@ -81,3 +81,42 @@ Use a Redis deployment with authentication, network isolation, persistence/avail
 - Restrict database and Redis network access; use least-privilege credentials and rotate secrets.
 - Add monitoring, backups, alerting, capacity planning and real device/NAT tests.
 - The example is not a managed service and does not provide matchmaking, lobby discovery or anti-cheat guarantees. Snapshot events are ephemeral notifications: clients should reconnect and fetch a fresh snapshot after disconnecting. Redis Pub/Sub distributes live events between active instances but is not a durable event log.
+
+
+## PostgreSQL replica stability registry
+
+The optional `replica-stability-store.mjs` adapter persists `ReplicaStabilityTracker` state in PostgreSQL and serializes each room's changes with a transaction-scoped advisory lock. Separate backend instances therefore share one membership and stable-vector view.
+
+Import `createPostgresReplicaStabilityStore` from `./replica-stability-store.mjs`, call `ensureSchema()`, then use `register(gameId, roomId, replicaId)`, `markSynchronized(...)`, `heartbeat(...)`, `acknowledge(...)` and `getStableVector(...)`. Registration returns a random 256-bit bearer session token; the PostgreSQL adapter stores only its SHA-256 digest. Return the raw token only to the authenticated replica over HTTPS and require it for subsequent calls. Keep the token secret and bind replica IDs to the authenticated player in your application layer. The adapter does not expose unauthenticated HTTP routes or decide whether a player is allowed to join a room.
+
+A replica must load and durably merge the current full snapshot before `markSynchronized`. Acknowledge only actor watermarks that are durably applied. Run lease renewal and acknowledgements from trusted server logic. Never accept arbitrary client-supplied watermarks without verifying them against your protocol.
+
+
+## Replica stability API
+
+When `DATABASE_URL` is configured, the backend starts the PostgreSQL replica registry and exposes these authenticated routes under `/api/games/:gameId/rooms/:roomId/replicas`:
+
+| Method | Route | Purpose |
+| --- | --- | --- |
+| POST | `/register` | Register a device replica; returns a 256-bit `sessionId` and `requiresSnapshot: true`. |
+| POST | `/heartbeat` | Renew the lease using `replicaId` and `sessionId`. |
+| POST | `/synchronized` | Mark the replica ready after it has loaded the current full snapshot; send its applied actor watermarks. |
+| POST | `/acknowledge` | Advance actor watermarks after those CRDT changes are durably merged. |
+| GET | `/stable-vector` | Read the minimum watermark across all live synchronized replicas. |
+
+Every route requires the normal player bearer token and the separate `X-GameLink-Replica-Registry-Key` service header. The stable-vector read requires both headers too. Configure `REPLICA_REGISTRY_SECRET` with at least 32 random bytes. This API is for trusted game/backend servers only; never send this service secret to browser clients. The backend namespaces replica IDs by a one-way hash of the authenticated player ID, so another player cannot renew or acknowledge the first player's session even if they know its client-side replica ID. Treat `sessionId` as a secret bearer credential and send it only over HTTPS. A newly registered or expired replica blocks compaction until it has loaded the current full snapshot and calls `/synchronized`.
+
+Example registration:
+
+```sh
+curl -X POST "$API/api/games/demo/rooms/room-1/replicas/register" \
+  -H "Authorization: Bearer $PLAYER_TOKEN" \
+  -H "X-GameLink-Replica-Registry-Key: $REPLICA_REGISTRY_SECRET" \\
+  -H "Content-Type: application/json" \
+  -d '{"replicaId":"browser-installation-1"}'
+```
+
+The server cannot prove that a client-provided watermark reflects durable state. The game application must only call `/synchronized` and `/acknowledge` after validating and durably applying the corresponding CRDT state. Enforce room membership in your game authorization layer before issuing player tokens or allowing these calls.
+
+
+The repository also includes `replica-stability-service-client.mjs`, a trusted-backend-only HTTP helper for marking durable full-snapshot synchronization, advancing verified actor watermarks and reading the stable vector. The browser-facing `ReplicaStabilityClient` handles only player-authenticated registration, heartbeat and unregister. Keep the service registry secret on the game backend. Follow [the lifecycle guide](../../docs/REPLICA-LIFECYCLE.md) for the required ordering and watermark safety contract.
