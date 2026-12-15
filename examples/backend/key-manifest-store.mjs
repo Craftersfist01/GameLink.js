@@ -1,4 +1,4 @@
-import { createPrivateKey, createPublicKey, sign } from "node:crypto";
+import { createPrivateKey, createPublicKey, sign, verify } from "node:crypto";
 import { Pool } from "pg";
 
 function base64url(value) {
@@ -141,10 +141,17 @@ export function createPostgresKeyManifestStore(
   return {
     pool,
     ensureSchema,
-    async publish(playerId, keyId, publicKeySpki) {
+    async publish(playerId, keyId, publicKeySpki, proof) {
       validatePlayerId(playerId);
       validateKeyId(keyId);
-      validatePublicKey(publicKeySpki);
+      const framePublicKey = validatePublicKey(publicKeySpki);
+      if (typeof proof !== "string" || !/^[a-zA-Z0-9_-]+$/.test(proof)) {
+        throw new TypeError("A base64url Ed25519 proof-of-possession signature is required.");
+      }
+      const challenge = Buffer.from("GameLink-Key-Registration\\n" + playerId + "\\n" + keyId + "\\n" + publicKeySpki);
+      if (!verify(null, challenge, framePublicKey, Buffer.from(proof, "base64url"))) {
+        throw new Error("Public key proof-of-possession verification failed.");
+      }
       return mutate(playerId, (keys, revoked) => {
         if (revoked.includes(keyId)) throw new Error("A revoked key ID cannot be reused.");
         const existing = keys.find(entry => entry.keyId === keyId);
