@@ -91,7 +91,7 @@ export type {
 } from "./services/GameServices";
 
 export { discoverRooms, RoomDiscoveryError } from "./network/RoomDiscovery";
-export type { DiscoverRoomsOptions } from "./network/RoomDiscovery";
+export type { DiscoverRoomsOptions, SignalingRoomSummary } from "./network/RoomDiscovery";
 export { SignalingHub } from "./server/SignalingHub";
 export type {
   SignalingHubOptions,
@@ -102,7 +102,6 @@ export type {
   SignalingJoinContext,
   SignalingClusterAdapter,
   SignalingClusterDelivery,
-  SignalingRoomSummary,
   SignalingRoomMetadata
 } from "./server/SignalingHub";
 export { AuthoritativeRoom } from "./server/AuthoritativeRoom";
