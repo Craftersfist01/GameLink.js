@@ -858,7 +858,7 @@ The client also exposes `peer-left`, `answer`, `ice`, `error` and `close` events
 
 ## Invite-only room links
 
-Use `createRoomInvite()` to generate a 256-bit room secret and an expiring room invite. The secret is kept in the URL fragment and is not sent to the join-page web server in the HTTP request. The reference signaling backend stores only a SHA-256 hash of the secret and enforces the expiration during room admission.
+Use `createRoomInvite()` to generate a 256-bit room secret and an expiring room invite. The secret is kept in the URL fragment and is not sent to the join-page web server in the HTTP request. The helper replaces any existing fragment, so use a dedicated join-page URL. The reference signaling backend stores only a SHA-256 hash of the secret and enforces the expiration during room admission.
 
 ```ts
 import {
