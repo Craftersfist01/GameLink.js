@@ -501,6 +501,11 @@ export function createBackendServer({ env = process.env, logger = console } = {}
           sendJson(response, 400, { error: "A valid replica sessionId is required." }, origin);
           return;
         }
+        if (action === "unregister") {
+          await replicaStabilityStore.unregister(gameId, roomId, replicaId, body.sessionId);
+          sendJson(response, 200, { accepted: true, removed: true }, origin);
+          return;
+        }
         if (action === "heartbeat") {
           const expiresAt = await replicaStabilityStore.heartbeat(gameId, roomId, replicaId, body.sessionId);
           sendJson(response, 200, { expiresAt }, origin);
