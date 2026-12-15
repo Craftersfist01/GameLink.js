@@ -52,6 +52,26 @@ describe("ReplicaStabilityClient", () => {
     await expect(client.start()).rejects.toThrow("stopped");
   });
 
+  it("coalesces concurrent start calls into one registration", async () => {
+    let release!: (response: Response) => void;
+    const pending = new Promise<Response>(resolve => { release = resolve; });
+    const fetcher = vi.fn(() => pending);
+    const client = new ReplicaStabilityClient({
+      baseUrl: "https://api.example.test",
+      gameId: "game",
+      roomId: "room",
+      replicaId: "device-a",
+      getToken: () => "player-token",
+      fetcher
+    });
+    const first = client.start();
+    const second = client.start();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    release(json({ replicaId: "device-a", sessionId: "session-secret-123456789", epoch: 1, requiresSnapshot: true }, 201));
+    expect(await first).toEqual(await second);
+    await client.stop();
+  });
+
   it("surfaces lease renewal errors without exposing the service secret", async () => {
     vi.useFakeTimers();
     const fetcher = vi.fn(async (input: RequestInfo | URL) => {
