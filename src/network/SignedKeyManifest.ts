@@ -68,7 +68,9 @@ function validateManifest(manifest: SignedKeyManifest): void {
     if (!Number.isSafeInteger(value) || value < 0) throw new TypeError(`Invalid manifest ${name}.`);
   }
   if (manifest.expiresAt <= manifest.issuedAt) throw new TypeError("Manifest expiry must be after issue time.");
-  if (!Array.isArray(manifest.keys) || !Array.isArray(manifest.revokedKeyIds)) throw new TypeError("Manifest keys and revokedKeyIds must be arrays.");
+  if (!Array.isArray(manifest.keys) || manifest.keys.length > 4 || !Array.isArray(manifest.revokedKeyIds)) {
+    throw new TypeError("Manifest keys and revokedKeyIds must be arrays; at most four active keys are allowed.");
+  }
   const ids = new Set<string>();
   for (const entry of manifest.keys) {
     if (!entry || typeof entry.keyId !== "string" || !/^[a-zA-Z0-9._-]{1,64}$/.test(entry.keyId)
@@ -166,7 +168,9 @@ export class SignedKeyManifestVerifier {
       players[playerId] = {
         sequence,
         revokedKeyIds: [...(this.revokedByPlayer.get(playerId) ?? new Set<string>())].sort(),
-        trustedKeys: (this.trustedKeysByPlayer.get(playerId) ?? []).map(entry => ({ ...entry }))
+        ...(this.legacyRehydrationSequence.has(playerId)
+          ? {}
+          : { trustedKeys: (this.trustedKeysByPlayer.get(playerId) ?? []).map(entry => ({ ...entry })) })
       };
     }
     return { version: 1, players };
