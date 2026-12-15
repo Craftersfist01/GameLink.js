@@ -264,6 +264,110 @@ test("signaling join uses the authenticated subject, not a client playerId", asy
 });
 
 
+
+test("invite-only rooms require the matching unexpired room secret", async t => {
+  const { app, url } = await start();
+  t.after(() => app.close());
+  const expiresAt = Date.now() + 60_000;
+  const secret = "a".repeat(64);
+  const host = new WebSocket(url, { origin });
+  t.after(() => host.close());
+  await new Promise((resolve, reject) => { host.once("open", resolve); host.once("error", reject); });
+  const hostJoined = nextMessage(host);
+  host.send(JSON.stringify({
+    protocol: "gamelink-signaling", version: 1, type: "join",
+    gameId: "invite-game", roomId: "invite-room", token: token("invite-host"),
+    inviteOnly: true, roomSecret: secret, inviteExpiresAt: expiresAt
+  }));
+  assert.equal((await hostJoined).type, "joined");
+
+  const wrongGuest = new WebSocket(url, { origin });
+  t.after(() => wrongGuest.close());
+  await new Promise((resolve, reject) => { wrongGuest.once("open", resolve); wrongGuest.once("error", reject); });
+  const wrongResponse = nextMessage(wrongGuest);
+  wrongGuest.send(JSON.stringify({
+    protocol: "gamelink-signaling", version: 1, type: "join",
+    gameId: "invite-game", roomId: "invite-room", token: token("wrong-invite-guest"),
+    inviteOnly: true, roomSecret: "b".repeat(64), inviteExpiresAt: expiresAt
+  }));
+  const rejected = await wrongResponse;
+  assert.equal(rejected.type, "error");
+  assert.match(rejected.error, /invalid or expired/);
+
+  const guest = new WebSocket(url, { origin });
+  t.after(() => guest.close());
+  await new Promise((resolve, reject) => { guest.once("open", resolve); guest.once("error", reject); });
+  const joined = nextMessage(guest);
+  guest.send(JSON.stringify({
+    protocol: "gamelink-signaling", version: 1, type: "join",
+    gameId: "invite-game", roomId: "invite-room", token: token("valid-invite-guest"),
+    inviteOnly: true, roomSecret: secret, inviteExpiresAt: expiresAt
+  }));
+  assert.equal((await joined).type, "joined");
+});
+
+test("invite-only rooms reject public discovery and expired invite credentials", async t => {
+  const { app, url } = await start();
+  t.after(() => app.close());
+  const socket = new WebSocket(url, { origin });
+  t.after(() => socket.close());
+  await new Promise((resolve, reject) => { socket.once("open", resolve); socket.once("error", reject); });
+  const response = nextMessage(socket);
+  socket.send(JSON.stringify({
+    protocol: "gamelink-signaling", version: 1, type: "join",
+    gameId: "invite-game", roomId: "invalid-invite-room", token: token("expired-invite-host"),
+    inviteOnly: true, discoverable: true, roomSecret: "c".repeat(64),
+    inviteExpiresAt: Date.now() + 60_000
+  }));
+  const message = await response;
+  assert.equal(message.type, "error");
+  assert.match(message.error, /cannot be publicly discoverable/);
+});
+
+test("Redis invite-only admission verifies the room secret across backend instances", {
+  skip: !process.env.TEST_REDIS_URL
+}, async t => {
+  const gameId = "redis-invite-" + randomUUID();
+  const roomId = randomUUID();
+  const expiresAt = Date.now() + 60_000;
+  const secret = "d".repeat(64);
+  const first = await start({ REDIS_URL: process.env.TEST_REDIS_URL });
+  const second = await start({ REDIS_URL: process.env.TEST_REDIS_URL });
+  t.after(async () => { await first.app.close(); await second.app.close(); });
+  const host = new WebSocket(first.url, { origin });
+  t.after(() => host.close());
+  await new Promise((resolve, reject) => { host.once("open", resolve); host.once("error", reject); });
+  const hostJoined = nextMessage(host);
+  host.send(JSON.stringify({
+    protocol: "gamelink-signaling", version: 1, type: "join",
+    gameId, roomId, token: token("redis-invite-host"),
+    inviteOnly: true, roomSecret: secret, inviteExpiresAt: expiresAt
+  }));
+  assert.equal((await hostJoined).type, "joined");
+
+  const wrongGuest = new WebSocket(second.url, { origin });
+  t.after(() => wrongGuest.close());
+  await new Promise((resolve, reject) => { wrongGuest.once("open", resolve); wrongGuest.once("error", reject); });
+  const wrongResponse = nextMessage(wrongGuest);
+  wrongGuest.send(JSON.stringify({
+    protocol: "gamelink-signaling", version: 1, type: "join",
+    gameId, roomId, token: token("redis-wrong-invite"),
+    inviteOnly: true, roomSecret: "e".repeat(64), inviteExpiresAt: expiresAt
+  }));
+  assert.match((await wrongResponse).error, /invalid or expired/);
+
+  const guest = new WebSocket(second.url, { origin });
+  t.after(() => guest.close());
+  await new Promise((resolve, reject) => { guest.once("open", resolve); guest.once("error", reject); });
+  const joined = nextMessage(guest);
+  guest.send(JSON.stringify({
+    protocol: "gamelink-signaling", version: 1, type: "join",
+    gameId, roomId, token: token("redis-valid-invite"),
+    inviteOnly: true, roomSecret: secret, inviteExpiresAt: expiresAt
+  }));
+  assert.equal((await joined).type, "joined");
+});
+
 test("authenticated room discovery lists only explicitly public live rooms", async t => {
   const { app, url, httpUrl } = await start();
   t.after(() => app.close());
