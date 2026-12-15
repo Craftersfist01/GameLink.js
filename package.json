@@ -13,7 +13,8 @@
       "types": "./dist/gamelink.d.ts",
       "import": "./dist/gamelink.js",
       "require": "./dist/gamelink.cjs"
-    }
+    },
+    "./global": "./dist/gamelink.global.js"
   },
   "files": [
     "dist",
@@ -30,7 +31,9 @@
     "build:demo": "vite build --config examples/pairing-demo/vite.config.ts",
     "typecheck:demo": "tsc --noEmit -p examples/pairing-demo/tsconfig.json",
     "start:backend": "npm run build && node examples/backend/server.mjs",
-    "test:backend": "node --test examples/backend/*.test.mjs"
+    "test:backend": "node --test examples/backend/*.test.mjs",
+    "prepare": "npm run build",
+    "prepublishOnly": "npm run typecheck && npm test && npm run build"
   },
   "devDependencies": {
     "tsup": "^8.3.5",
@@ -52,5 +55,8 @@
     "ws": "^8.18.3",
     "pg": "^8.13.1",
     "redis": "^5.0.1"
-  }
+  },
+  "browser": "./dist/gamelink.js",
+  "unpkg": "./dist/gamelink.global.js",
+  "jsdelivr": "./dist/gamelink.global.js"
 }
