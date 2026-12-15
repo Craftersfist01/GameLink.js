@@ -82,6 +82,9 @@ export function createPostgresReplicaStabilityStore(
       const registration = await withTracker(gameId, roomId, tracker => tracker.register(replicaId, sessionDigest(sessionId)));
       return { ...registration, sessionId };
     },
+    unregisterOwner(gameId, roomId, replicaIdPrefix) {
+      return withTracker(gameId, roomId, tracker => tracker.unregisterOwner(replicaIdPrefix));
+    },
     unregister(gameId, roomId, replicaId, sessionId) {
       return withTracker(gameId, roomId, tracker => tracker.unregister(replicaId, sessionDigest(sessionId)));
     },
