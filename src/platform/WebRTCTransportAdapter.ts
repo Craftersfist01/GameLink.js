@@ -184,6 +184,9 @@ export function createWebRTCTransportAdapter(
           finish(new Error("Timed out waiting for WebRTC data channels to open."));
         }, timeoutMs);
         if (peer.isReady) finish();
+        else if (peer.connectionState === "failed" || peer.connectionState === "closed") {
+          finish(new Error(`WebRTC peer became ${peer.connectionState} before its data channels opened.`));
+        }
       });
 
       return new WebRTCTransportConnection(peer);
