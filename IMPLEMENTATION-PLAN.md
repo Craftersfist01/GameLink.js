@@ -347,7 +347,7 @@ Aktuell: [~] `Room` verwaltet bereits ausgehandelte PeerConnections lokal auf de
 - [~] Maximale Spielerzahl und Beitrittsregeln im SignalingHub/Redis-Join sind vorhanden; Discovery zeigt aktuelle Belegung. Room-spezifische Mindest-/Maximalwerte und vollständige Admission-Policies bleiben offen.
 - [ ] Mehrere parallele Räume pro GameLink-Instanz unterstützen und isolieren.
 - [ ] Host-Lifecycle, Host-Verlust und optionalen Host-Wechsel definieren.
-- [ ] Private Räume gegen unautorisierte Beitritte absichern.
+- [x] Invite-only-Räume prüfen ein 256-Bit-Room-Secret und die serverseitig gespeicherte Ablaufzeit; nicht gelistete Räume ohne Invite-Only bleiben ungeschützt.
 - [~] Signaling-Presence und Join/Leave sind implementiert; Discovery-HTTP-API ist getestet. Ein einheitliches SDK-Room-Lifecycle-Eventmodell bleibt offen.
 
 ### 7.3 Spieler und Presence
