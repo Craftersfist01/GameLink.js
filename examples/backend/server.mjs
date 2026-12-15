@@ -472,7 +472,7 @@ export function createBackendServer({ env = process.env, logger = console } = {}
         }
         if (ownManifestMatch && !ownManifestMatch[1] && request.method === "POST") {
           const body = await readJsonBody(request, config.maxApiBodyBytes);
-          const envelope = await keyManifestStore.publish(identity.playerId, body.keyId, body.publicKeySpki);
+          const envelope = await keyManifestStore.publish(identity.playerId, body.keyId, body.publicKeySpki, body.proof);
           await publishKeyManifest(identity.playerId, envelope);
           sendJson(response, 200, envelope, origin);
           return;
