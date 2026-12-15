@@ -128,16 +128,24 @@ test("signed key manifest service requires both authority keys and PostgreSQL", 
 });
 
 test("authenticated key manifest API publishes, serves and revokes signed public keys", {
-  skip: !process.env.TEST_DATABASE_URL
+  skip: !process.env.TEST_DATABASE_URL || !process.env.TEST_REDIS_URL
 }, async t => {
   const authority = manifestAuthorityEnv();
   const playerId = "manifest-" + randomUUID();
   const { app, httpUrl } = await start({
     DATABASE_URL: process.env.TEST_DATABASE_URL,
+    REDIS_URL: process.env.TEST_REDIS_URL,
     GAMELINK_MANIFEST_PRIVATE_KEY: authority.GAMELINK_MANIFEST_PRIVATE_KEY,
     GAMELINK_MANIFEST_PUBLIC_KEY: authority.GAMELINK_MANIFEST_PUBLIC_KEY
   });
   t.after(() => app.close());
+  const second = await start({
+    DATABASE_URL: process.env.TEST_DATABASE_URL,
+    REDIS_URL: process.env.TEST_REDIS_URL,
+    GAMELINK_MANIFEST_PRIVATE_KEY: authority.GAMELINK_MANIFEST_PRIVATE_KEY,
+    GAMELINK_MANIFEST_PUBLIC_KEY: authority.GAMELINK_MANIFEST_PUBLIC_KEY
+  });
+  t.after(() => second.app.close());
   const frameKey = generateKeyPairSync("ed25519");
   const publicKeySpki = frameKey.publicKey.export({ format: "der", type: "spki" }).toString("base64url");
   const badProof = await fetch(`${httpUrl}/api/me/key-manifest`, {
@@ -165,14 +173,14 @@ test("authenticated key manifest API publishes, serves and revokes signed public
     null, Buffer.from(canonical(envelope.manifest)), authority.publicKey, Buffer.from(envelope.signature, "base64url")
   ), true);
 
-  const read = await fetch(`${httpUrl}/api/players/${playerId}/key-manifest`, {
+  const read = await fetch(`${second.httpUrl}/api/players/${playerId}/key-manifest`, {
     headers: { authorization: `Bearer ${token("another-player")}` }
   });
   assert.equal(read.status, 200);
   assert.deepEqual(await read.json(), envelope);
 
   const controller = new AbortController();
-  const events = await fetch(`${httpUrl}/api/players/${playerId}/key-manifest/events`, {
+  const events = await fetch(`${second.httpUrl}/api/players/${playerId}/key-manifest/events`, {
     headers: { authorization: `Bearer ${token("watcher")}`, accept: "text/event-stream" },
     signal: controller.signal
   });
