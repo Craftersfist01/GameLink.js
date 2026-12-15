@@ -607,8 +607,8 @@ export function createBackendServer({ env = process.env, logger = console } = {}
           return;
         }
         if (action === "unregister") {
-          await replicaStabilityStore.unregister(gameId, roomId, replicaId, body.sessionId);
-          sendJson(response, 200, { accepted: true, removed: true }, origin);
+          const removed = await replicaStabilityStore.unregister(gameId, roomId, replicaId, body.sessionId);
+          sendJson(response, 200, { accepted: true, removed }, origin);
           return;
         }
         if (action === "heartbeat") {
