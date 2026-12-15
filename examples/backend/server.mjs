@@ -376,8 +376,8 @@ export function createBackendServer({ env = process.env, logger = console } = {}
       return;
     }
 
-    const publicManifestMatch = /^\\/api\\/players\\/([^/]+)\\/key-manifest$/.exec(request.url || "");
-    const ownManifestMatch = /^\\/api\\/me\\/key-manifest(?:\\/([^/]+))?$/.exec(request.url || "");
+    const publicManifestMatch = /^\/api\/players\/([^/]+)\/key-manifest$/.exec(request.url || "");
+    const ownManifestMatch = /^\/api\/me\/key-manifest(?:\/([^/]+))?$/.exec(request.url || "");
     if (publicManifestMatch || ownManifestMatch) {
       const bearer = /^Bearer (.+)$/.exec(request.headers.authorization || "");
       if (!bearer) { sendJson(response, 401, { error: "Bearer token required." }, origin); return; }
