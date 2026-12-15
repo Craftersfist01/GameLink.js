@@ -52,6 +52,17 @@ describe("ReplicaStabilityTracker", () => {
     expect(tracker.expire()).toEqual(["replica-a"]);
   });
 
+  it("unregisters only the active session and advances the membership epoch", () => {
+    const tracker = new ReplicaStabilityTracker("game", "room");
+    const registration = tracker.register("replica-a", sessionA);
+    tracker.markSynchronized("replica-a", sessionA, { "actor-a": 5 });
+    expect(() => tracker.unregister("replica-a", sessionB)).toThrow("fenced");
+    expect(tracker.unregister("replica-a", sessionA)).toBe(true);
+    expect(tracker.exportSnapshot().epoch).toBe(registration.epoch + 1);
+    expect(tracker.getStableVector()).toEqual({});
+    expect(() => tracker.heartbeat("replica-a", sessionA)).toThrow("fenced");
+  });
+
   it("restores a validated registry snapshot and preserves epoch fencing", () => {
     const source = new ReplicaStabilityTracker("game", "room");
     source.register("replica-a", sessionA);
