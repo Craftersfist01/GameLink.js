@@ -30,7 +30,7 @@ export type SignalingClusterDelivery =
   | { kind: "presence"; event: "peer-joined" | "peer-left"; context: SignalingJoinContext };
 /**
  * Optional cross-process room directory and signaling router.
- * Implementations must atomically enforce room capacity and player uniqueness.
+ * Implementations must atomically enforce room capacity, player uniqueness and all supplied admission metadata (invite mode, secret hash and expiry).
  */
 export interface SignalingClusterAdapter {
   readonly serverId: string;
