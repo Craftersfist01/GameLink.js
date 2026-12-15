@@ -1,12 +1,32 @@
 import { EventEmitter } from "./core/EventEmitter";
+import {
+  detectCapabilities,
+  ModuleRegistry,
+  type CapabilityOverrides,
+  type GameLinkModule,
+  type RuntimeCapabilities
+} from "./core/ModuleRegistry";
 import { Database } from "./database/Database";
 import type { DatabaseOptions } from "./database/types";
+
+export interface GameLinkModuleContext {
+  readonly game: GameLink;
+  readonly db: Database;
+  readonly capabilities: RuntimeCapabilities;
+  readonly [key: string]: unknown;
+}
 
 export interface GameLinkOptions {
   gameId: string;
   playerName?: string;
   debug?: boolean;
   database?: DatabaseOptions;
+  /** IDs of registered optional modules to initialize. Dependencies are resolved automatically. */
+  enabledModules?: readonly string[];
+  /** Optional module implementations available to this GameLink instance. */
+  moduleDefinitions?: readonly GameLinkModule<GameLinkModuleContext>[];
+  /** Primarily useful for tests and platform adapters with known capabilities. */
+  capabilityOverrides?: CapabilityOverrides;
 }
 
 export interface GameLinkEvents {
@@ -27,6 +47,8 @@ export class GameLink {
   readonly playerId: string;
   readonly playerName: string;
   readonly events = new EventEmitter<GameLinkEvents>();
+  readonly capabilities: RuntimeCapabilities;
+  readonly modules = new ModuleRegistry<GameLinkModuleContext>();
   db!: Database;
   private initialized = false;
   private destroyed = false;
@@ -40,6 +62,9 @@ export class GameLink {
     this.gameId = options.gameId;
     this.playerId = createId();
     this.playerName = options.playerName ?? "Player";
+    this.capabilities = detectCapabilities(options.capabilityOverrides);
+    for (const module of options.moduleDefinitions ?? []) this.modules.register(module);
+    this.modules.enable(options.enabledModules ?? []);
   }
 
   async init(): Promise<this> {
@@ -56,8 +81,9 @@ export class GameLink {
   }
 
   private async initialize(): Promise<this> {
+    let database: Database | undefined;
     try {
-      const database = await Database.open({
+      database = await Database.open({
         name: `gamelink:${this.gameId}`,
         ...this.options.database
       });
@@ -67,11 +93,30 @@ export class GameLink {
         throw new Error("This GameLink instance was destroyed during initialization.");
       }
 
+      await this.modules.initialize({
+        game: this,
+        db: database,
+        capabilities: this.capabilities
+      });
+
+      if (this.destroyed) {
+        await this.modules.destroy();
+        database.close();
+        throw new Error("This GameLink instance was destroyed during initialization.");
+      }
+
       this.db = database;
       this.initialized = true;
       this.events.emit("ready", { gameId: this.gameId });
       return this;
     } catch (cause) {
+      if (database) {
+        try {
+          database.close();
+        } catch {
+          // Preserve the initialization error.
+        }
+      }
       const error = cause instanceof Error ? cause : new Error(String(cause));
       this.events.emit("error", { error });
       throw error;
@@ -95,10 +140,18 @@ export class GameLink {
       }
     }
 
-    if (this.initialized) this.db.close();
-    this.initialized = false;
-    this.events.emit("destroyed", undefined);
-    this.events.removeAllListeners();
+    let cleanupError: unknown;
+    try {
+      await this.modules.destroy();
+    } catch (error) {
+      cleanupError = error;
+    } finally {
+      if (this.initialized) this.db.close();
+      this.initialized = false;
+      this.events.emit("destroyed", undefined);
+      this.events.removeAllListeners();
+    }
+    if (cleanupError) throw cleanupError;
   }
 
   get isInitialized(): boolean {
