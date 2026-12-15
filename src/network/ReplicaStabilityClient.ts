@@ -42,6 +42,7 @@ export class ReplicaStabilityClient {
   private readonly fetcher: typeof fetch;
   private readonly heartbeatIntervalMs: number;
   private registration?: ReplicaRegistration;
+  private startPromise?: Promise<ReplicaRegistration>;
   private heartbeatTimer?: ReturnType<typeof setInterval>;
   private heartbeatInFlight = false;
   private stopped = false;
@@ -86,6 +87,17 @@ export class ReplicaStabilityClient {
   async start(): Promise<ReplicaRegistration> {
     if (this.stopped) throw new Error("ReplicaStabilityClient has been stopped.");
     if (this.registration) return this.session!;
+    if (this.startPromise) return this.startPromise;
+    const pending = this.registerAndStart();
+    this.startPromise = pending;
+    try {
+      return await pending;
+    } finally {
+      if (this.startPromise === pending) this.startPromise = undefined;
+    }
+  }
+
+  private async registerAndStart(): Promise<ReplicaRegistration> {
     const value = await this.request("register", "POST", { replicaId: this.options.replicaId });
     if (!isRecord(value) || value.replicaId !== this.options.replicaId
       || typeof value.sessionId !== "string" || value.sessionId.length < 16
@@ -125,11 +137,14 @@ export class ReplicaStabilityClient {
 
   /** Stop renewals and explicitly release the lease when leaving the room. */
   async stop(): Promise<boolean> {
+    this.stopped = true;
+    if (this.startPromise) {
+      try { await this.startPromise; } catch { /* No lease was established. */ }
+    }
     if (this.heartbeatTimer !== undefined) clearInterval(this.heartbeatTimer);
     this.heartbeatTimer = undefined;
     const registration = this.registration;
     this.registration = undefined;
-    this.stopped = true;
     if (!registration) return false;
     const value = await this.request("unregister", "POST", {
       replicaId: registration.replicaId,
