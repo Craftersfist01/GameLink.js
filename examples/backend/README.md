@@ -117,3 +117,6 @@ curl -X POST "$API/api/games/demo/rooms/room-1/replicas/register" \
 ```
 
 The server cannot prove that a client-provided watermark reflects durable state. The game application must only call `/synchronized` and `/acknowledge` after validating and durably applying the corresponding CRDT state. Enforce room membership in your game authorization layer before issuing player tokens or allowing these calls.
+
+
+The repository also includes `replica-stability-service-client.mjs`, a trusted-backend-only HTTP helper for marking durable full-snapshot synchronization, advancing verified actor watermarks and reading the stable vector. The browser-facing `ReplicaStabilityClient` handles only player-authenticated registration, heartbeat and unregister. Keep the service registry secret on the game backend. Follow [the lifecycle guide](../../docs/REPLICA-LIFECYCLE.md) for the required ordering and watermark safety contract.
