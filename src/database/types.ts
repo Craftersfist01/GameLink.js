@@ -28,7 +28,8 @@ export interface DatabaseOptions {
   name?: string;
   /** IndexedDB schema version. Increase it when adding/removing indexes or running a migration. */
   version?: number;
-  adapter?: "indexeddb" | "memory";
+  /** Built-in adapter name or a custom adapter implementing the complete database contract. */
+  adapter?: "indexeddb" | "memory" | DatabaseAdapter;
   /** Indexed fields by collection. Each field is a dot-separated path inside the stored value. */
   indexes?: Record<string, string[]>;
   /** Synchronous IndexedDB upgrade steps, keyed by the target version. */
