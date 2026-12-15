@@ -99,7 +99,9 @@ export type {
   SignalingSocket,
   SignalingJoinContext,
   SignalingClusterAdapter,
-  SignalingClusterDelivery
+  SignalingClusterDelivery,
+  SignalingRoomSummary,
+  SignalingRoomMetadata
 } from "./server/SignalingHub";
 export { AuthoritativeRoom } from "./server/AuthoritativeRoom";
 export { AuthoritativeClient, AuthoritativeClientError } from "./server/AuthoritativeClient";
