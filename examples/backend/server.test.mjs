@@ -199,8 +199,8 @@ test("authenticated key manifest API publishes, serves and revokes signed public
   });
   assert.equal(revoke.status, 200);
   const revokedEnvelope = await revoke.json();
-  assert.equal(revokedEnvelope.manifest.sequence, 2);
-  assert.deepEqual(revokedEnvelope.manifest.keys, []);
+  assert.equal(revokedEnvelope.manifest.sequence, 3);
+  assert.deepEqual(revokedEnvelope.manifest.keys.map(entry => entry.keyId), ["device-key-2"]);
   assert.deepEqual(revokedEnvelope.manifest.revokedKeyIds, ["device-key-1"]);
   assert.equal(verifySignature(
     null, Buffer.from(canonical(revokedEnvelope.manifest)), authority.publicKey, Buffer.from(revokedEnvelope.signature, "base64url")
