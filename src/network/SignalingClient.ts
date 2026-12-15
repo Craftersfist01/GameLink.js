@@ -53,9 +53,9 @@ export interface SignalingClientEvents {
  */
 export class SignalingClient {
   readonly events = new EventEmitter<SignalingClientEvents>();
-  private socket?: SignalingClientSocket;
+  private socket: SignalingClientSocket | undefined;
   private connectPromise?: Promise<SignalingJoinResult>;
-  private joined?: SignalingJoinResult;
+  private joined: SignalingJoinResult | undefined;
   private closed = false;
 
   constructor(private readonly options: SignalingClientOptions) {
