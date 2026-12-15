@@ -21,6 +21,7 @@ COPY --from=build /app/examples/backend/redis-cluster.mjs ./examples/backend/red
 COPY --from=build /app/examples/backend/game-rules.mjs ./examples/backend/game-rules.mjs
 COPY --from=build /app/examples/backend/replica-stability-store.mjs ./examples/backend/replica-stability-store.mjs
 COPY --from=build /app/examples/backend/key-manifest-store.mjs ./examples/backend/key-manifest-store.mjs
+COPY --from=build /app/examples/backend/replica-stability-service-client.mjs ./examples/backend/replica-stability-service-client.mjs
 
 USER node
 EXPOSE 8787
