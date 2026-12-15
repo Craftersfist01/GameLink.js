@@ -388,6 +388,16 @@ export function createBackendServer({ env = process.env, logger = console } = {}
         sendJson(response, 503, { error: "Signed key manifest service is not configured." }, origin);
         return;
       }
+      if (cluster?.consumeRateLimit) {
+        try {
+          const allowed = await cluster.consumeRateLimit(`key-manifest:${identity.playerId}`, 60, 60_000);
+          if (!allowed) { sendJson(response, 429, { error: "Rate limit exceeded." }, origin); return; }
+        } catch (error) {
+          logger.error?.("[GameLink key manifest rate limit]", error);
+          sendJson(response, 503, { error: "Rate limiter unavailable." }, origin);
+          return;
+        }
+      }
       try {
         if (publicManifestMatch && request.method === "GET") {
           const playerId = decodeURIComponent(publicManifestMatch[1]);
@@ -412,7 +422,7 @@ export function createBackendServer({ env = process.env, logger = console } = {}
         sendJson(response, 405, { error: "Method not allowed." }, origin);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        const status = error instanceof TypeError || error instanceof RangeError ? 400
+        const status = error?.statusCode ?? (error instanceof TypeError || error instanceof RangeError ? 400
           : /not active|cannot be rebound|revoked key ID/i.test(message) ? 409 : 500;
         sendJson(response, status, { error: status >= 500 ? "Internal server error." : message }, origin);
       }
