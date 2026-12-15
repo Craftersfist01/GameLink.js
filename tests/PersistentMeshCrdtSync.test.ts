@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Database } from "../src/database/Database";
 import { EventEmitter } from "../src/core/EventEmitter";
 import { PersistentMeshCrdtSync } from "../src/network/PersistentMeshCrdtSync";
@@ -41,8 +41,7 @@ describe("PersistentMeshCrdtSync", () => {
     const snapshot = source.exportSnapshot();
 
     const target = await PersistentMeshCrdtSync.open(room("player-b") as never, database);
-    target.applySnapshot(snapshot);
-    await target.flush();
+    await target.applySnapshot(snapshot);
     await target.close();
 
     const restored = await PersistentMeshCrdtSync.open(room("player-b") as never, database);
@@ -57,6 +56,28 @@ describe("PersistentMeshCrdtSync", () => {
     const isolated = await PersistentMeshCrdtSync.open(otherRoom as never, database);
     expect(isolated.exportSnapshot().counters).toEqual({});
     await isolated.close();
+    await source.close();
+    database.close();
+  });
+
+  it("delivers synced only after the merged snapshot is committed locally", async () => {
+    const database = await Database.open({ adapter: "memory" });
+    const source = await PersistentMeshCrdtSync.open(room("player-a") as never, database);
+    source.counter("score").increment(5);
+    const snapshot = source.exportSnapshot();
+
+    const target = await PersistentMeshCrdtSync.open(room("player-b") as never, database);
+    let durableWhenSynced = false;
+    target.on("synced", () => {
+      void database.getAll(" __gamelink_crdt_snapshots_v1".trim()).then(records => {
+        durableWhenSynced = records.length > 0;
+      });
+    });
+
+    await target.applySnapshot(snapshot);
+    await vi.waitFor(() => expect(durableWhenSynced).toBe(true));
+
+    await target.close();
     await source.close();
     database.close();
   });
