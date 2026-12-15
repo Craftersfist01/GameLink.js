@@ -188,7 +188,8 @@ export class SignedKeyManifestClient {
 
 function readEnvelope(value: unknown): SignedKeyManifestEnvelope {
   if (!isRecord(value) || !isRecord(value.manifest) || value.manifest.version !== 1
-    || typeof value.manifest.playerId !== "string" || !Number.isSafeInteger(value.manifest.sequence)
+    || typeof value.manifest.playerId !== "string" || typeof value.manifest.sequence !== "number"
+    || !Number.isSafeInteger(value.manifest.sequence)
     || typeof value.signature !== "string" || !Array.isArray(value.manifest.keys)
     || !Array.isArray(value.manifest.revokedKeyIds)) {
     throw new TypeError("Key manifest API returned an invalid signed envelope.");
