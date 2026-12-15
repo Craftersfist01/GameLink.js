@@ -10,7 +10,7 @@ import { GameLink } from "./src";
 const game = new GameLink({
   gameId: "my-game",
   playerName: "Player 1",
-  database: { adapter: "indexeddb" }
+  // The browser adapter supplies the IndexedDB collection database automatically.
 });
 await game.init();
 await game.destroy();
@@ -143,7 +143,9 @@ await game.destroy();
 await game.platformAdapter?.storage?.close();
 ```
 
-The factory does not start a server. IndexedDB storage is included only when available and not disabled with `storage: false`. Its `clear()` removes only keys belonging to the configured namespace. The GameLink collection database remains a separate API and is still backed by its existing memory/IndexedDB database adapters.
+The factory does not start a server. When IndexedDB is available, it also supplies the native GameLink collection database adapter automatically. `GameLink.init()` passes its game-scoped database name, schema version, indexes and migrations to the factory. The existing `game.db` API, atomic transactions and collection indexes are preserved. Set `database: false` to disable this integration, or explicitly choose `database: { adapter: "memory" }` to override it.
+
+The separate optional key-value store is included only when IndexedDB is available and not disabled with `storage: false`. Its `clear()` removes only keys belonging to the configured namespace. Set `database: false` and `storage: false` to disable both IndexedDB-backed services.
 
 The built-in browser adapter does not yet provide a peer transport adapter. WebRTC offer/answer signaling is a separate concern and must be supplied by the application; the current `PeerConnection` remains the supported WebRTC implementation.
 
