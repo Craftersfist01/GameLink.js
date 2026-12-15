@@ -522,7 +522,7 @@ For application-managed key distribution, `SignedKeyManifestAuthority` signs ver
 
 The reference backend also exposes a PostgreSQL-backed signed key manifest service when `GAMELINK_MANIFEST_PRIVATE_KEY` and `GAMELINK_MANIFEST_PUBLIC_KEY` are configured. They are base64url-encoded DER PKCS#8 private and SPKI public keys and must form a matching Ed25519 pair. Keep the private key in a server-side secret manager; never expose it to browsers.
 
-- `POST /api/me/key-manifest` with `{ "keyId": "...", "publicKeySpki": "..." }` publishes the authenticated player's key.
+- `POST /api/me/key-manifest` with `{ "keyId": "...", "publicKeySpki": "..." }` publishes the authenticated player's key with an Ed25519 proof-of-possession signature over the player ID, key ID and public key.
 - `DELETE /api/me/key-manifest/:keyId` revokes one of that player's active keys.
 - `GET /api/players/:playerId/key-manifest` retrieves the signed manifest.
 - `GET /api/players/:playerId/key-manifest/events` streams updates over SSE; Redis Pub/Sub forwards them between backend instances when clustering is enabled.
