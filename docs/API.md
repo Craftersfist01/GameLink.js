@@ -762,3 +762,33 @@ room.on("reconnectfailed", ({ playerId, attempt, error }) => {
 ```
 
 The room retains membership while retries run. The adapter's `connect()` method must perform fresh signaling/negotiation. After the configured attempts are exhausted, the peer is removed. `removePeer()` and `close()` cancel pending retries. Reconnection restores transport only: the game must resynchronize its state or load a fresh snapshot before trusting the peer's gameplay state.
+
+## Optional public room discovery
+
+The reference signaling backend can list active rooms that the first player explicitly marks as discoverable when joining. Discovery is opt-in; rooms remain private by default. The directory is authenticated and returns only room metadata, never signaling payloads or player tokens.
+
+```ts
+// Host: mark the room as visible when sending the signaling join message.
+socket.send(JSON.stringify({
+  protocol: "gamelink-signaling",
+  version: 1,
+  type: "join",
+  gameId: "my-game",
+  roomId: "room-123",
+  token: playerToken,
+  discoverable: true,
+  roomName: "Friday co-op"
+}));
+
+// Browser: list public rooms from the optional reference backend.
+const response = await fetch("https://backend.example/api/games/my-game/rooms?limit=20", {
+  headers: { authorization: "Bearer " + playerToken }
+});
+if (!response.ok) throw new Error("Room discovery failed");
+const { rooms } = await response.json();
+// Select a room and join its roomId using the normal authenticated signaling join.
+```
+
+`GET /api/games/:gameId/rooms` requires a valid bearer player token. It returns `rooms` with `gameId`, `roomId`, `playerCount`, `maxPlayers` and an optional `name`; `limit` is 1–50 (default 50). The first player to create a room determines whether it is discoverable and its display name. Later joiners cannot change that setting. Private rooms are omitted. Discovery returns only currently live rooms and is backed by the local hub or the optional Redis directory across backend instances. The Redis directory removes stale members whose server lease has expired.
+
+This directory is not matchmaking, authorization to enter a room, or a reservation. The normal authenticated join still enforces room capacity and player uniqueness. Applications should treat the list as a changing snapshot and handle a room becoming full or disappearing between discovery and join. Without the optional signaling backend, no global discovery service is started; local QR/link pairing remains available.
