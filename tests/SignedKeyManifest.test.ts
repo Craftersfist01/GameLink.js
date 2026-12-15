@@ -93,6 +93,31 @@ describe("SignedKeyManifestVerifier", () => {
   });
 
 
+
+  it("serializes concurrent manifest applications to prevent sequence rollback races", async () => {
+    const authority = await SignedKeyManifestAuthority.generate();
+    const bob = await Ed25519FrameKeyring.generate("bob", "bob-key");
+    const verifier = await SignedKeyManifestVerifier.create(authority.publicKeySpki, bob.keyring);
+    const now = 1_000_000;
+    const base = {
+      version: 1 as const,
+      playerId: "alice",
+      issuedAt: now - 1000,
+      expiresAt: now + 60_000,
+      keys: [],
+      revokedKeyIds: []
+    };
+    const sequenceThree = await authority.sign({ ...base, sequence: 3 });
+    const sequenceTwo = await authority.sign({ ...base, sequence: 2 });
+    const results = await Promise.allSettled([
+      verifier.apply(sequenceThree, now),
+      verifier.apply(sequenceTwo, now)
+    ]);
+    expect(results[0].status).toBe("fulfilled");
+    expect(results[1].status).toBe("rejected");
+    expect(verifier.exportState().players.alice.sequence).toBe(3);
+  });
+
   it("restores sequence and revocation state across verifier restarts", async () => {
     const authority = await SignedKeyManifestAuthority.generate();
     const alice = await Ed25519FrameKeyring.generate("alice", "key-1");
