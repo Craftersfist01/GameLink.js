@@ -94,6 +94,48 @@ await db.set("security", "key-manifest-verifier-v1", verifier.exportState());
 
 Await `restoreState` before accepting peer frames or applying new manifests. The verifier restores active public keys atomically per player. Older saved states that do not contain active public keys can rehydrate them once from the currently signed manifest at the saved sequence; revoked key IDs remain blocked. Keep the authority public key pinned out of band. The authority private PKCS#8 key belongs in a secret manager or HSM, never in the browser bundle, repository or client database.
 
+### Fetch and verify manifests through the SDK client
+
+`SignedKeyManifestClient` wraps the reference backend's authenticated HTTP and SSE endpoints. It transports signed envelopes but does not make them trusted; always pass each envelope through the verifier pinned to your authority public key.
+
+```ts
+import {
+  SignedKeyManifestClient,
+  SignedKeyManifestVerifier,
+  type SignedKeyManifestVerifierState
+} from "@gamelink-js/core";
+
+const manifests = new SignedKeyManifestClient({
+  baseUrl: "https://api.example.com",
+  getToken: () => auth.getShortLivedGameLinkToken()
+});
+
+const savedVerifierState = await db.get<SignedKeyManifestVerifierState>(
+  "security",
+  "key-manifest-verifier-v1"
+);
+if (savedVerifierState) await verifier.restoreState(savedVerifierState);
+
+const current = await manifests.get(peerPlayerId);
+await verifier.apply(current);
+await db.set("security", "key-manifest-verifier-v1", verifier.exportState());
+
+const controller = new AbortController();
+let manifestTail = Promise.resolve();
+void manifests.subscribe(peerPlayerId, envelope => {
+  manifestTail = manifestTail.then(async () => {
+    await verifier.apply(envelope);
+    await db.set("security", "key-manifest-verifier-v1", verifier.exportState());
+  }).catch(reportManifestError);
+}, { signal: controller.signal });
+
+// On leaving the room or disposing the key service:
+controller.abort();
+await manifestTail;
+```
+
+For your own signing identity, call `publishOwnKey(keyId, publicKeySpki, proof)` after generating a proof-of-possession signature, and `revokeOwnKey(keyId)` when rotating or removing a key. The server verifies ownership and signs the resulting manifest. Never accept peer-supplied public keys outside this signed-manifest flow.
+
 ## 5. Production requirements that code cannot complete
 
 The repository provides the scripts and configuration, but an operator must still provision real credentials and infrastructure:
