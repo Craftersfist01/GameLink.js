@@ -268,12 +268,12 @@ await game.destroy();
 - [x] GameLink Lifecycle mit Schutz gegen parallele Initialisierung vorhanden.
 - [ ] Core-Verantwortlichkeiten final abgrenzen: IDs, Events, Fehler, Validierung, Protokoll und Ressourcenverwaltung.
 - [ ] Einheitliche Fehlerklassen und stabile Fehlercodes definieren.
-- [ ] Module-Interface festlegen: metadata, dependencies, init, destroy, capabilities.
-- [ ] Module Registry mit expliziter Aktivierung implementieren.
-- [ ] Dependency-Auflösung und verständliche Fehler bei fehlenden Modulen ergänzen.
-- [ ] Capability Registry definieren (available, unavailable, reason, configuration).
-- [ ] Feature Detection für WebRTC, IndexedDB, WebCrypto, BroadcastChannel und optionale Browserfunktionen kapseln.
-- [ ] Lifecycle-Tests für paralleles init, fehlgeschlagenes init, wiederholtes destroy und teilweise initialisierte Module ergänzen.
+- [x] Module-Interface mit ID, Dependencies, init, Cleanup und Capability-Anforderungen implementieren.
+- [x] Module Registry mit expliziter Aktivierung implementieren.
+- [x] Dependency-Auflösung und verständliche Fehler bei fehlenden Modulen ergänzen.
+- [x] Runtime Capability Detection für WebRTC, IndexedDB, WebCrypto, BroadcastChannel und optionale Browserfunktionen kapseln.
+- [x] Lifecycle-Tests für paralleles init, fehlgeschlagenes init, wiederholtes destroy und teilweise initialisierte Module ergänzen.
+- [ ] Einheitliche Fehlerklassen und stabile Fehlercodes über alle Core-Module hinweg vervollständigen.
 - [ ] Tests auf Import ohne DOM und ohne IndexedDB ergänzen.
 
 **Abnahmekriterien:**
@@ -288,13 +288,14 @@ await game.destroy();
 
 **Ziel:** Gemeinsame Regeln von Browser-/Node-spezifischer Implementierung trennen.
 
-- [ ] Tatsächliche Runtime-Abhängigkeiten im Quellcode inventarisieren.
-- [ ] Interfaces für `StorageAdapter`, `PeerTransport`, `SignalingTransport`, `CryptoProvider`, `Clock`, `Scheduler` und Lifecycle definieren.
+- [~] Erste Runtime-Abhängigkeiten inventarisiert; vollständige Dependency-Inventur bleibt offen.
+- [x] Plattformneutrale Verträge für Clock, sichere Zufallsbytes, Key-Value-Storage, Peer-Transport und Crypto-Operationen definieren.
+- [ ] Signaling-Transport, Scheduler, Cancellation und Lifecycle als eigenständige Verträge ergänzen.
 - [ ] Direkte Zugriffe auf `indexedDB`, `RTCPeerConnection`, `WebCrypto`, `window` und `document` aus plattformneutralen Modulen entfernen.
 - [ ] Browseradapter getrennt strukturieren.
 - [ ] Memory-Storage als Referenzadapter behalten.
 - [ ] Browser IndexedDB an den Storage-Vertrag anbinden.
-- [ ] Capability- und Adapter-Conformance-Tests entwickeln.
+- [~] Basisvalidierung und Vertragstests für PlatformAdapter ergänzen; vollständige Storage-/Transport-/Crypto-Conformance-Suites bleiben offen.
 - [ ] Einheitliches Verhalten für Timeout, Cancellation, Fehler und Cleanup definieren.
 - [ ] Keine neue Runtime-Abhängigkeit ohne Bundlegrößen- und Wartungsbegründung hinzufügen.
 - [ ] Bestehende öffentliche APIs über Kompatibilitätsfassaden erhalten.

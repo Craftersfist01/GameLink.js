@@ -6,6 +6,7 @@ This document distinguishes implemented SDK/reference-backend capabilities from 
 
 - Per-instance optional module registry with explicit activation, dependency ordering, cycle/duplicate validation, capability requirements, initialization rollback and reverse-order cleanup.
 - Runtime capability snapshot for WebRTC, IndexedDB, WebCrypto, BroadcastChannel, WebSocket, Service Workers and secure contexts; test/platform overrides do not provide polyfills.
+- Platform adapter contracts for clock, secure random bytes, optional key-value storage, peer transport and crypto; GameLink validates and exposes an injected adapter to optional modules, and uses its secure random source for player IDs.
 
 - Browser-local database abstractions with memory and IndexedDB adapters.
 - WebRTC peer connections, reliable/unreliable data channels, bounded ACK/retry handling and a persistent reliable outbox.
@@ -22,6 +23,12 @@ This document distinguishes implemented SDK/reference-backend capabilities from 
 - PostgreSQL-backed signed key manifest publication/revocation API, authenticated manifest retrieval and SSE updates; the SDK provides an authenticated HTTP/SSE client and persists active public keys in verifier state; Redis Pub/Sub distributes manifest events across backend instances when clustering is enabled.
 - CI workflow for typecheck, demo typecheck, unit tests, ESM/CommonJS/IIFE package consumer tests, a locally installed plain-HTML consumer test, backend integration tests, dependency audit, demo build, both backend Docker image builds and backup script syntax.
 - Docker image and Compose reference stack for backend, PostgreSQL and Redis; a separate Caddy HTTPS and optional coturn deployment profile is provided under `deploy/`.
+
+## Adapter migration still open
+
+- The adapter interfaces are implemented, but existing IndexedDB and WebRTC classes are not yet fully backed by the injected contracts.
+- Browser, Node and native adapter implementations, signaling abstraction, scheduler/cancellation contracts and full conformance suites remain open.
+- Do not claim Godot, Unity or Unreal support until native implementations pass shared protocol and adapter tests.
 
 ## Still application- or infrastructure-dependent
 

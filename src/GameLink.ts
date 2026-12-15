@@ -8,11 +8,13 @@ import {
 } from "./core/ModuleRegistry";
 import { Database } from "./database/Database";
 import type { DatabaseOptions } from "./database/types";
+import { assertPlatformAdapter, type PlatformAdapter } from "./core/PlatformAdapter";
 
 export interface GameLinkModuleContext {
   readonly game: GameLink;
   readonly db: Database;
   readonly capabilities: RuntimeCapabilities;
+  readonly platformAdapter: PlatformAdapter | undefined;
   readonly [key: string]: unknown;
 }
 
@@ -27,6 +29,8 @@ export interface GameLinkOptions {
   moduleDefinitions?: readonly GameLinkModule<GameLinkModuleContext>[];
   /** Primarily useful for tests and platform adapters with known capabilities. */
   capabilityOverrides?: CapabilityOverrides;
+  /** Optional platform implementation for clock, secure randomness and platform services. */
+  platformAdapter?: PlatformAdapter;
 }
 
 export interface GameLinkEvents {
@@ -35,11 +39,22 @@ export interface GameLinkEvents {
   destroyed: undefined;
 }
 
-function createId(): string {
+function createId(random?: PlatformAdapter["random"]): string {
+  if (random) {
+    const bytes = random.bytes(16);
+    if (!(bytes instanceof Uint8Array) || bytes.byteLength !== 16) {
+      throw new TypeError("Platform random adapter must return exactly the requested number of bytes.");
+    }
+    return `gl_${Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("")}`;
+  }
   if (typeof globalThis.crypto?.randomUUID === "function") {
     return globalThis.crypto.randomUUID();
   }
-  return `gl_${Date.now().toString(36)}_${Math.random().toString(36).slice(2)}`;
+  if (typeof globalThis.crypto?.getRandomValues === "function") {
+    const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16));
+    return `gl_${Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("")}`;
+  }
+  throw new Error("Secure random UUID generation is unavailable; provide a platform random adapter.");
 }
 
 export class GameLink {
@@ -48,6 +63,7 @@ export class GameLink {
   readonly playerName: string;
   readonly events = new EventEmitter<GameLinkEvents>();
   readonly capabilities: RuntimeCapabilities;
+  readonly platformAdapter: PlatformAdapter | undefined;
   readonly modules = new ModuleRegistry<GameLinkModuleContext>();
   db!: Database;
   private initialized = false;
@@ -60,9 +76,12 @@ export class GameLink {
       throw new TypeError("playerName must not be empty.");
     }
     this.gameId = options.gameId;
-    this.playerId = createId();
+    this.playerId = createId(options.platformAdapter?.random);
     this.playerName = options.playerName ?? "Player";
-    this.capabilities = detectCapabilities(options.capabilityOverrides);
+    this.platformAdapter = options.platformAdapter
+      ? assertPlatformAdapter(options.platformAdapter)
+      : undefined;
+    this.capabilities = this.platformAdapter?.capabilities ?? detectCapabilities(options.capabilityOverrides);
     for (const module of options.moduleDefinitions ?? []) this.modules.register(module);
     this.modules.enable(options.enabledModules ?? []);
   }
@@ -96,7 +115,8 @@ export class GameLink {
       await this.modules.initialize({
         game: this,
         db: database,
-        capabilities: this.capabilities
+        capabilities: this.capabilities,
+        platformAdapter: this.platformAdapter
       });
 
       if (this.destroyed) {

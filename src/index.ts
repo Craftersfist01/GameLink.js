@@ -23,6 +23,23 @@ export type {
   DatabaseTransaction,
   DatabaseMigration
 } from "./database/types";
+export {
+  assertPlatformAdapter,
+  PlatformAdapterError
+} from "./core/PlatformAdapter";
+export type {
+  PlatformAdapter,
+  PlatformClockAdapter,
+  PlatformRandomAdapter,
+  PlatformStorageAdapter,
+  PlatformTransportAdapter,
+  PlatformTransportConnection,
+  PlatformTransportMessage,
+  PlatformTransportOptions,
+  PlatformDeliveryMode,
+  PlatformCryptoAdapter,
+  PlatformTimerHandle
+} from "./core/PlatformAdapter";
 export { EventEmitter } from "./core/EventEmitter";
 export { PeerConnection } from "./network/PeerConnection";
 export type { PeerConnectionOptions, PeerConnectionEvents } from "./network/PeerConnection";
