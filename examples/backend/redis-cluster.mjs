@@ -5,6 +5,8 @@ const CHANNEL = "gamelink:cluster:events";
 const ROOM_PREFIX = "gamelink:cluster:room:";
 const SERVER_PREFIX = "gamelink:cluster:server:";
 const RATE_PREFIX = "gamelink:cluster:rate:";
+const ROOM_META_PREFIX = "gamelink:cluster:room-meta:";
+const GAME_ROOMS_PREFIX = "gamelink:cluster:game-rooms:";
 
 const JOIN_SCRIPT = `
 local room = KEYS[1]
@@ -12,6 +14,10 @@ local player = ARGV[1]
 local server = ARGV[2]
 local maxPlayers = tonumber(ARGV[3])
 local serverPrefix = ARGV[4]
+local gameId = ARGV[5]
+local roomId = ARGV[6]
+local discoverable = ARGV[7]
+local roomName = ARGV[8]
 local members = redis.call('HGETALL', room)
 local peers = {}
 for i = 1, #members, 2 do
@@ -27,6 +33,12 @@ end
 if #peers >= maxPlayers then return { -2 } end
 redis.call('HSET', room, player, server)
 redis.call('EXPIRE', room, 120)
+if redis.call('EXISTS', KEYS[2]) == 0 then
+  redis.call('HSET', KEYS[2], 'gameId', gameId, 'roomId', roomId,
+    'discoverable', discoverable, 'maxPlayers', maxPlayers, 'name', roomName)
+  redis.call('SADD', KEYS[3], KEYS[2])
+end
+redis.call('EXPIRE', KEYS[2], 120)
 return peers
 `;
 const RATE_SCRIPT = `
@@ -36,10 +48,12 @@ if count > tonumber(ARGV[2]) then return 0 end
 return 1
 `;
 
-function roomKey(gameId, roomId) {
-  const digest = createHash("sha256").update(JSON.stringify([gameId, roomId])).digest("hex");
-  return ROOM_PREFIX + digest;
+function roomDigest(gameId, roomId) {
+  return createHash("sha256").update(JSON.stringify([gameId, roomId])).digest("hex");
 }
+function roomKey(gameId, roomId) { return ROOM_PREFIX + roomDigest(gameId, roomId); }
+function roomMetadataKey(gameId, roomId) { return ROOM_META_PREFIX + roomDigest(gameId, roomId); }
+function gameRoomsKey(gameId) { return GAME_ROOMS_PREFIX + createHash("sha256").update(gameId).digest("hex"); }
 
 /**
  * Redis-backed room directory and cross-instance signaling event bus.
@@ -73,26 +87,29 @@ export async function createRedisSignalingCluster(url, { serverId = randomUUID()
     heartbeatTask = heartbeatTask.then(async () => {
       if (closed) return;
       await publisher.set(serverKey, "1", { EX: 60 });
-      for (const key of joinedRooms.keys()) await publisher.expire(key, 120);
+      for (const [key, room] of joinedRooms) {
+        await publisher.expire(key, 120);
+        await publisher.expire(room.metadataKey, 120);
+      }
     }).catch(error => logger.error?.("[GameLink Redis heartbeat]", error));
   }, 20_000);
   heartbeat.unref?.();
 
   return {
     serverId,
-    async join(context, maxPlayers) {
+    async join(context, maxPlayers, metadata = { discoverable: false }) {
       if (closed) throw new Error("Redis signaling cluster is closed.");
       const result = await publisher.eval(JOIN_SCRIPT, {
-        keys: [roomKey(context.gameId, context.roomId)],
-        arguments: [context.playerId, serverId, String(maxPlayers), SERVER_PREFIX]
+        keys: [roomKey(context.gameId, context.roomId), roomMetadataKey(context.gameId, context.roomId), gameRoomsKey(context.gameId)],
+        arguments: [context.playerId, serverId, String(maxPlayers), SERVER_PREFIX, context.gameId, context.roomId, metadata.discoverable ? "1" : "0", metadata.name ?? ""]
       });
       if (Array.isArray(result) && result[0] === -1) throw new Error("Player is already connected to this room.");
       if (Array.isArray(result) && result[0] === -2) throw new Error("Room is full.");
       if (!Array.isArray(result)) throw new Error("Redis returned an invalid room admission result.");
       const key = roomKey(context.gameId, context.roomId);
-      const members = joinedRooms.get(key) ?? new Set();
-      members.add(context.playerId);
-      joinedRooms.set(key, members);
+      const room = joinedRooms.get(key) ?? { members: new Set(), metadataKey: roomMetadataKey(context.gameId, context.roomId) };
+      room.members.add(context.playerId);
+      joinedRooms.set(key, room);
       return result.map(String);
     },
     async isMember(context, playerId) {
@@ -109,14 +126,50 @@ export async function createRedisSignalingCluster(url, { serverId = randomUUID()
     async leave(context) {
       if (closed) return;
       const key = roomKey(context.gameId, context.roomId);
+      const metadataKey = roomMetadataKey(context.gameId, context.roomId);
+      const indexKey = gameRoomsKey(context.gameId);
       await publisher.eval(`
         redis.call('HDEL', KEYS[1], ARGV[1])
-        if redis.call('HLEN', KEYS[1]) == 0 then redis.call('DEL', KEYS[1]) end
+        if redis.call('HLEN', KEYS[1]) == 0 then
+          redis.call('DEL', KEYS[1], KEYS[2])
+          redis.call('SREM', KEYS[3], KEYS[2])
+        end
         return 1
-      `, { keys: [key], arguments: [context.playerId] });
-      const members = joinedRooms.get(key);
-      members?.delete(context.playerId);
-      if (members?.size === 0) joinedRooms.delete(key);
+      `, { keys: [key, metadataKey, indexKey], arguments: [context.playerId] });
+      const room = joinedRooms.get(key);
+      room?.members.delete(context.playerId);
+      if (room?.members.size === 0) joinedRooms.delete(key);
+    },
+    async listRooms(gameId, limit = 50) {
+      if (closed) throw new Error("Redis signaling cluster is closed.");
+      const indexKey = gameRoomsKey(gameId);
+      const metadataKeys = await publisher.sMembers(indexKey);
+      const rooms = [];
+      for (const metadataKey of metadataKeys) {
+        const metadata = await publisher.hGetAll(metadataKey);
+        if (!metadata.gameId || !metadata.roomId) {
+          await publisher.sRem(indexKey, metadataKey);
+          continue;
+        }
+        const membersKey = roomKey(metadata.gameId, metadata.roomId);
+        const members = await publisher.hGetAll(membersKey);
+        for (const [playerId, owner] of Object.entries(members)) {
+          if (await publisher.exists(SERVER_PREFIX + owner) === 0) await publisher.hDel(membersKey, playerId);
+        }
+        const playerCount = await publisher.hLen(membersKey);
+        if (playerCount === 0) {
+          await publisher.del(membersKey, metadataKey);
+          await publisher.sRem(indexKey, metadataKey);
+          continue;
+        }
+        if (metadata.gameId !== gameId || metadata.discoverable !== "1") continue;
+        rooms.push({
+          gameId: metadata.gameId, roomId: metadata.roomId, playerCount,
+          maxPlayers: Number(metadata.maxPlayers), ...(metadata.name ? { name: metadata.name } : {})
+        });
+        if (rooms.length >= limit) break;
+      }
+      return rooms.sort((a, b) => a.roomId.localeCompare(b.roomId));
     },
     async send(context, targetPlayerId, payload) {
       if (closed) return false;
