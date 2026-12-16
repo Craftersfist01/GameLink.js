@@ -100,7 +100,7 @@ export class SignalingClient {
         || (options.inviteExpiresAt as number) > Date.now() + 7 * 24 * 60 * 60 * 1000) {
         throw new TypeError("Invite-only rooms require a future inviteExpiresAt timestamp.");
       }
-      if (options.inviteId !== undefined && !/^[a-f0-9]{32}$/.test(options.inviteId)) throw new TypeError("inviteId must be a 128-bit hexadecimal identifier.");
+      if (typeof options.inviteId !== "string" || !/^[a-f0-9]{32}$/.test(options.inviteId)) throw new TypeError("Invite-only rooms require a 128-bit hexadecimal inviteId.");
       if (options.inviteOneTime !== undefined && typeof options.inviteOneTime !== "boolean") throw new TypeError("inviteOneTime must be a boolean.");
       if (options.inviteOneTime === true && !options.inviteId) throw new TypeError("One-time invites require inviteId.");
     } else if (options.roomSecret !== undefined || options.inviteExpiresAt !== undefined
