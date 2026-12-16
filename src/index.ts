@@ -131,7 +131,9 @@ export {
   DEFAULT_PAIRING_INVITE_MAX_BYTES,
   createPairingInvite,
   serializePairingInvite,
-  parsePairingInvite
+  parsePairingInvite,
+  createPairingInviteUrl,
+  parsePairingInviteUrl
 } from "./network/PairingInvite";
 export type {
   PairingInvite,

@@ -341,8 +341,8 @@ Aktuell: [~] `Room` verwaltet bereits ausgehandelte PeerConnections lokal auf de
 - [ ] Room Lifecycle definieren: create, discover, join, leave, close, lock, unlock.
 - [ ] Öffentliche und private Räume unterscheiden.
 - [ ] Zufällige, nicht erratbare Room-IDs und kurze Join-Codes mit Ablaufzeit definieren.
-- [ ] Einladungslinks mit Game-/Room-Scope und Ablaufzeit unterstützen.
-- [ ] QR-Code als UI-/Transportadapter für Einladungs- und Signalingdaten integrieren.
+- [x] Shareable Einladungslinks für bestehende versionierte Pairing-Payloads (URL-Fragment, Ablaufprüfung, keine Übertragung des SDP in HTTP-Requests); dedizierte Join-Seite und Rückkanal bleiben Integration der Anwendung.
+- [~] QR-Code als UI-/Transportadapter: Browser-Demo vorhanden; SDK stellt formatierte Payloads und nun auch Shareable-Link-Wrapper bereit.
 - [ ] QR-Payload-Größen berücksichtigen; bei großen SDP-Daten auf Signalingdienst oder Copy/Paste ausweichen.
 - [ ] Room-Kapazität, Mindest-/Maximalspielerzahl und Beitrittsregeln umsetzen.
 - [ ] Mehrere parallele Räume pro GameLink-Instanz unterstützen und isolieren.
