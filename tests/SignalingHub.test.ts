@@ -23,7 +23,8 @@ const secretA = "a".repeat(64);
 const secretB = "b".repeat(64);
 const inviteA = "1".repeat(32);
 const inviteB = "2".repeat(32);
-const expiresAt = () => Date.now() + 60_000;
+const inviteExpiry = Date.now() + 60_000;
+const expiresAt = () => inviteExpiry;
 const flush = () => new Promise(resolve => setTimeout(resolve, 0));
 function join(socket: FakeSocket, playerId: string, secret = secretA, inviteId = inviteA, oneTime = false): void {
   socket.receive({ type: "join", gameId: "game", roomId: "room", token: playerId, inviteOnly: true,
