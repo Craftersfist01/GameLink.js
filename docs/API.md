@@ -988,3 +988,40 @@ room.close();
 Presence frames are exchanged as reliable room messages. Names are limited to 64 characters. RoomSession emits playerjoin, playerupdate, playerleave, localplayerchange, error and close. getPlayers() returns snapshots; changing a returned object does not mutate session state. The local player is included in the returned list and in playerCount.
 
 Presence is descriptive, not an authentication or authority mechanism. The application must authenticate/admit peers before connecting them and must not trust remote ready flags, names or client-reported game outcomes for competitive decisions. RoomSession.close() removes only its own listeners and state; it does not close the underlying TransportRoom.
+
+
+## Host-coordinated lobby
+
+`Lobby` builds on `RoomSession` and the underlying `TransportRoom`. It synchronizes lobby configuration, teams and the waiting/running/paused phase through reliable snapshots. The configured host is the only peer allowed to publish lobby state. No backend or background server is started.
+
+```ts
+import { Lobby, RoomSession, TransportRoom } from "@gamelink-js/core";
+
+const room = new TransportRoom({ gameId: "my-game", roomId, localPlayerId, transport });
+const session = new RoomSession({ room, localPlayerId, localPlayerName: "Ada" });
+const lobby = new Lobby({ session, minPlayersToStart: 2 });
+
+lobby.on("change", ({ snapshot }) => renderLobby(snapshot));
+lobby.on("start", () => beginGame());
+
+// Host-only operations:
+lobby.updateConfig({ map: "forest", rounds: 3 });
+lobby.createTeam("blue", "Blue");
+lobby.assignPlayer(otherPlayerId, "blue");
+
+// Every player sets their own ready state through RoomSession.
+session.setReady(true);
+// The host starts only after all connected players are ready.
+lobby.start();
+lobby.pause();
+lobby.resume();
+lobby.reset();
+
+lobby.close();
+session.close();
+room.close();
+```
+
+A guest constructs Lobby with the same `hostPlayerId` and receives host snapshots; guest-side state mutations throw. Configuration must be JSON-serializable and is limited to 16 KiB by default. Team count defaults to 16, team IDs/names to 64 characters, and the minimum player count to 2. `start()` requires the minimum number of players and every listed player to be connected and ready. Configuration/team edits are locked after start; pause/resume/reset are host-only.
+
+This is a lightweight coordination protocol, not a trusted authority. The host can coordinate lobby state but cannot safely adjudicate competitive game outcomes without a trusted backend. Peer IDs and sender checks do not replace application authentication. Host migration, voting, invitations, matchmaking and game-state synchronization are separate concerns; a lost host is reported through `hostleft` and is not automatically replaced.
