@@ -67,3 +67,63 @@ test("Redis rate limits are shared between instances", {
   assert.equal(await a.consumeRateLimit(key, 1, 10_000), true);
   assert.equal(await b.consumeRateLimit(key, 1, 10_000), false);
 });
+
+
+test("Redis cluster atomically consumes one-time room invites across instances", {
+  skip: !process.env.TEST_REDIS_URL
+}, async t => {
+  const suffix = randomUUID();
+  const clusters = await Promise.all([0, 1, 2].map(() => createRedisSignalingCluster(process.env.TEST_REDIS_URL)));
+  const hubs = clusters.map(cluster => new SignalingHub({ authenticate: token => ({ playerId: token }), cluster }));
+  t.after(async () => { await Promise.all(hubs.map(hub => hub.close())); });
+
+  const expiry = Date.now() + 60_000;
+  const inviteId = randomUUID().replace(/-/g, "").slice(0, 32);
+  const secret = randomUUID().replace(/-/g, "").padEnd(64, "a").slice(0, 64);
+  const host = new FakeSocket();
+  const guest = new FakeSocket();
+  const secondGuest = new FakeSocket();
+  hubs[0].attach(host); hubs[1].attach(guest); hubs[2].attach(secondGuest);
+  const invite = { inviteOnly: true, roomSecret: secret, inviteExpiresAt: expiry, inviteId, inviteOneTime: true };
+  host.receive(frame("join", { gameId: "invite-cluster-test", roomId: suffix, token: "host", ...invite }));
+  await waitFor(() => Boolean(host.latest("joined")));
+  guest.receive(frame("join", { gameId: "invite-cluster-test", roomId: suffix, token: "guest", ...invite }));
+  await waitFor(() => Boolean(guest.latest("joined")));
+  secondGuest.receive(frame("join", { gameId: "invite-cluster-test", roomId: suffix, token: "second", ...invite }));
+  await waitFor(() => Boolean(secondGuest.latest("error")));
+  assert.match(secondGuest.latest("error").error, /already been used|invalid|revoked/i);
+});
+
+test("Redis cluster host can revoke and rotate invites from another signaling instance", {
+  skip: !process.env.TEST_REDIS_URL
+}, async t => {
+  const suffix = randomUUID();
+  const clusterA = await createRedisSignalingCluster(process.env.TEST_REDIS_URL);
+  const clusterB = await createRedisSignalingCluster(process.env.TEST_REDIS_URL);
+  const hubA = new SignalingHub({ authenticate: token => ({ playerId: token }), cluster: clusterA });
+  const hubB = new SignalingHub({ authenticate: token => ({ playerId: token }), cluster: clusterB });
+  t.after(async () => { await hubA.close(); await hubB.close(); });
+
+  const expiry = Date.now() + 60_000;
+  const oldId = randomUUID().replace(/-/g, "").slice(0, 32);
+  const newId = randomUUID().replace(/-/g, "").slice(0, 32);
+  const oldSecret = randomUUID().replace(/-/g, "").padEnd(64, "a").slice(0, 64);
+  const newSecret = randomUUID().replace(/-/g, "").padEnd(64, "b").slice(0, 64);
+  const host = new FakeSocket();
+  const oldGuest = new FakeSocket();
+  const newGuest = new FakeSocket();
+  hubA.attach(host); hubB.attach(oldGuest); hubB.attach(newGuest);
+  host.receive(frame("join", { gameId: "invite-rotate-test", roomId: suffix, token: "host",
+    inviteOnly: true, roomSecret: oldSecret, inviteExpiresAt: expiry, inviteId: oldId }));
+  await waitFor(() => Boolean(host.latest("joined")));
+  host.receive(frame("invite-revoke", { inviteId: oldId }));
+  await waitFor(() => Boolean(host.latest("invite-revoked")));
+  oldGuest.receive(frame("join", { gameId: "invite-rotate-test", roomId: suffix, token: "old-guest",
+    inviteOnly: true, roomSecret: oldSecret, inviteExpiresAt: expiry, inviteId: oldId }));
+  await waitFor(() => Boolean(oldGuest.latest("error")));
+  host.receive(frame("invite-rotate", { secret: newSecret, inviteId: newId, inviteExpiresAt: expiry, inviteOneTime: false }));
+  await waitFor(() => Boolean(host.latest("invite-rotated")));
+  newGuest.receive(frame("join", { gameId: "invite-rotate-test", roomId: suffix, token: "new-guest",
+    inviteOnly: true, roomSecret: newSecret, inviteExpiresAt: expiry, inviteId: newId, inviteOneTime: false }));
+  await waitFor(() => Boolean(newGuest.latest("joined")));
+});
