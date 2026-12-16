@@ -508,7 +508,7 @@ The SDK provides optional signing and verification hooks for relayed CRDT frames
 
 The following items are **not implemented as complete features** in the current version:
 
-- Room discovery, invitations, matchmaking, lobby and player presence.
+- A complete high-level Lobby/Player API, hosted join-page UI, matchmaking, invite revocation/rotation and one-time invite consumption. Room discovery and invite-only admission are implemented in the optional reference backend.
 - Production TLS/WSS ingress, deployment-specific firewall/NAT configuration, monitoring and cross-browser/device validation. A Redis-backed multi-instance signaling adapter and distributed IP rate limiting are implemented in the reference backend.
 - A shared durable PostgreSQL adapter for replica stability membership; the SDK now provides the leased tracker and safe compaction API, but multi-process persistence must be configured by the application.
 - Network-authoritative team, turn and score synchronization; current helpers are local utilities.
@@ -585,7 +585,7 @@ The `SignedKeyManifestClient` wraps authenticated manifest retrieval, SSE update
 
 ### Platform transport integration
 
-The optional `createWebRTCTransportAdapter(connectPeer)` bridge exposes an already-negotiated GameLink `PeerConnection` through the platform transport contract. Your application still supplies signaling (QR/manual exchange or your own signaling service); the bridge does not start a server. It waits for both data channels and maps byte messages, delivery mode, sender identity and connection lifecycle. See [the transport API guide](docs/API.md#webrtc-platform-transport-bridge).
+The optional `createWebRTCTransportAdapter(connectPeer)` bridge exposes an already-negotiated GameLink `PeerConnection` through the platform transport contract. For the optional authenticated reference backend, `createSignalingWebRTCTransportAdapter(signaling)` also performs deterministic offer/answer negotiation and creates peer connections. Neither adapter starts a server; both wait for data-channel readiness and map byte messages, delivery mode, sender identity and connection lifecycle. See [the transport API guide](docs/API.md#webrtc-platform-transport-bridge).
 
 
 ### Transport-backed room lifecycle
