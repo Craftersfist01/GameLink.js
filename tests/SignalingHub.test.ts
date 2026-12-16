@@ -78,7 +78,7 @@ describe("SignalingHub invite lifecycle", () => {
     expect(guest.last()?.type).toBe("joined");
     host.close();
     hub.attach(hostReconnect);
-    join(hostReconnect, "host", secretA, inviteA, true); await waitForMessage(host, "joined");
+    join(hostReconnect, "host", secretA, inviteA, true); await waitForMessage(hostReconnect, "joined");
     expect(hostReconnect.last()?.type).toBe("joined");
     await hub.close();
   });
@@ -100,14 +100,15 @@ describe("SignalingHub invite lifecycle", () => {
   });
   it("does not allow a guest to revoke the host invite", async () => {
     const hub = new SignalingHub({ authenticate: token => ({ playerId: token }) });
-    const host = new FakeSocket(); const guest = new FakeSocket(); const laterGuest = new FakeSocket();
-    hub.attach(host); hub.attach(guest); hub.attach(laterGuest);
+    const host = new FakeSocket(); const guest = new FakeSocket(); const rotateGuest = new FakeSocket(); const laterGuest = new FakeSocket();
+    hub.attach(host); hub.attach(guest); hub.attach(rotateGuest); hub.attach(laterGuest);
     join(host, "host"); await waitForMessage(host, "joined");
     join(guest, "guest"); await waitForMessage(guest, "joined");
     guest.receive({ type: "invite-revoke", inviteId: inviteA }); await waitForMessage(guest, "error");
     expect(guest.last()?.type).toBe("error");
-    guest.receive({ type: "invite-rotate", secret: secretB, inviteId: inviteB, inviteExpiresAt: expiresAt(), inviteOneTime: false }); await waitForMessage(guest, "error");
-    expect(guest.last()?.type).toBe("error");
+    join(rotateGuest, "rotate-guest"); await waitForMessage(rotateGuest, "joined");
+    rotateGuest.receive({ type: "invite-rotate", secret: secretB, inviteId: inviteB, inviteExpiresAt: expiresAt(), inviteOneTime: false }); await waitForMessage(rotateGuest, "error");
+    expect(rotateGuest.last()?.type).toBe("error");
     join(laterGuest, "later"); await waitForMessage(laterGuest, "joined");
     expect(laterGuest.last()?.type).toBe("joined");
     await hub.close();
