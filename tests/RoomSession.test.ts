@@ -61,7 +61,7 @@ describe("RoomSession", () => {
 
     await room.connectPeer("guest");
     expect(joined).toHaveBeenCalledWith({
-      player: { playerId: "guest", name: "Player", ready: false, connectionState: "connecting" }
+      player: { playerId: "guest", name: "Player", ready: false, connectionState: "connecting", role: "player", profile: {} }
     });
 
     connections.get("guest")!.receive({
@@ -90,9 +90,9 @@ describe("RoomSession", () => {
       JSON.parse(new TextDecoder().decode(item.data)) as { payload: unknown }
     );
     expect(sent.map(item => item.payload)).toEqual([
-      { name: "Host", ready: false },
-      { name: "New Host", ready: false },
-      { name: "New Host", ready: true }
+      { name: "Host", ready: false, role: "player", profile: {} },
+      { name: "New Host", ready: false, role: "player", profile: {} },
+      { name: "New Host", ready: true, role: "player", profile: {} }
     ]);
     expect(session.local).toMatchObject({ name: "New Host", ready: true });
     session.close();
@@ -115,6 +115,19 @@ describe("RoomSession", () => {
     });
     expect(errors).toHaveBeenCalledWith(expect.objectContaining({ playerId: "guest" }));
     expect(session.getPlayer("guest")).toMatchObject({ name: "Player", ready: false });
+    session.close();
+    room.close();
+  });
+
+  it("validates and broadcasts player profiles", async () => {
+    const { room, connections } = setup();
+    const session = new RoomSession({ room, localPlayerId: "host", hostPlayerId: "host" });
+    await room.connectPeer("guest");
+    session.setProfile({ avatar: "blue", level: 4, premium: false });
+    expect(session.local.profile).toEqual({ avatar: "blue", level: 4, premium: false });
+    expect(() => session.setProfile({ invalid: { nested: true } as unknown as string })).toThrow("profile");
+    const last = JSON.parse(new TextDecoder().decode(connections.get("guest")!.sent.at(-1)!.data)) as { payload: { profile: unknown } };
+    expect(last.payload.profile).toEqual({ avatar: "blue", level: 4, premium: false });
     session.close();
     room.close();
   });
