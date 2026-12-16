@@ -128,3 +128,11 @@ CI is configured to exercise PostgreSQL 16 and Redis 7. A successful CI run is r
 - SignalingClient exposes host-side revoke and rotation commands; SignalingHub validates the authenticated host and rejects revoked, rotated, expired or consumed invitations.
 - The Redis cluster adapter stores host identity and invite metadata and atomically enforces one-time consumption, revoke and rotation across instances.
 - Without Redis, invite state is process-local and is lost on restart. Custom cluster adapters must implement the extended invite metadata and management methods.
+
+## Lightweight self-healing integrations
+
+- `GameLink.selfHealing` remains an event-driven coordinator with no polling, worker or independent heartbeat.
+- `ReconnectManager` can register with the coordinator and receives one additional bounded reconnect cycle after its own retry limit is exhausted; the allowance resets after a successful connection.
+- `MeshCrdtSync` can report outbound send failures and retry a full state-based snapshot with a per-incident limit of two attempts.
+- `ReliableOutbox` can report delivery failures and retry persisted messages when the peer is still ready. This repair is guarded and runs only in `mode: "auto"` because replay is at-least-once and may duplicate an already-processed message.
+- Each subsystem opts in by receiving the same `game.selfHealing` instance. Without that option, existing subsystem behavior is unchanged.
