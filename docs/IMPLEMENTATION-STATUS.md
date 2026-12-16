@@ -95,3 +95,11 @@ CI is configured to exercise PostgreSQL 16 and Redis 7. A successful CI run is r
 - Remote membership and reconnection events are reflected as player presence; names and ready state are exchanged over reliable room messages.
 - Presence is informational only. Player identity, admission, authorization and competitive authority remain application-owned.
 - Host/guest role policy, team assignment and lobby start/pause transitions are not part of this layer and remain open.
+
+
+## Host-coordinated lobby
+
+- Lobby synchronizes bounded JSON configuration, teams, and waiting/running/paused state through reliable TransportRoom snapshots.
+- Only the configured host may publish lobby mutations; all players control their own ready flag through RoomSession.
+- Start requires the configured minimum player count and all current players connected and ready.
+- This is coordination, not trusted game authority. Authentication remains application-owned; host migration is not implemented.
