@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { EventEmitter } from "../src/core/EventEmitter";
 import { GCounter, ORSet } from "../src/network/Crdt";
 import { MeshCrdtSync } from "../src/network/MeshCrdtSync";
+import { SelfHealingEngine } from "../src/network/SelfHealingEngine";
 import { ReplicaStabilityTracker } from "../src/network/ReplicaStabilityTracker";
 import type { RoomEvents, RoomOptions } from "../src/network/Room";
 import type { MessageEnvelope } from "../src/network/protocol";
@@ -10,6 +11,8 @@ class FakeRoom {
   readonly events = new EventEmitter<RoomEvents>();
   readonly peers = new Map<string, FakeRoom>();
   readonly sent: Array<{ type: string; payload: unknown }> = [];
+  sendAttempts = 0;
+  failNextSend = 0;
   constructor(readonly options: RoomOptions) {}
   on<K extends keyof RoomEvents>(event: K, listener: (payload: RoomEvents[K]) => void): () => void {
     return this.events.on(event, listener);
@@ -22,6 +25,11 @@ class FakeRoom {
     other.events.emit("peerready", { playerId: this.options.localPlayerId });
   }
   sendTo(peerId: string, type: string, payload: unknown): string {
+    this.sendAttempts += 1;
+    if (this.failNextSend > 0) {
+      this.failNextSend -= 1;
+      throw new Error("temporary peer send failure");
+    }
     const remote = this.peers.get(peerId);
     if (!remote) throw new Error("peer missing");
     this.sent.push({ type, payload });
@@ -222,6 +230,26 @@ describe("MeshCrdtSync", () => {
     expect(snapshot.counters.score.components["device-installation-1"]).toBe(2);
     expect(snapshot.sets.ready.entries[0].tags).toEqual(["device-installation-1#1"]);
     sync.close();
+  });
+
+
+  it("retries a failed peer snapshot through the self-healing coordinator", async () => {
+    const a = room("repair-a");
+    const b = room("repair-b");
+    const engine = new SelfHealingEngine({ initialDelayMs: 0, maxDelayMs: 0, cooldownMs: 0 });
+    const source = new MeshCrdtSync(a as never, { selfHealing: engine });
+    const target = new MeshCrdtSync(b as never);
+    source.counter("score").increment(3);
+    a.failNextSend = 1;
+    a.connect(b);
+
+    await vi.waitFor(() => expect(target.counter("score").value).toBe(3));
+    // One initial send fails; the bounded self-healing snapshot retry succeeds.
+    expect(a.sendAttempts).toBe(2);
+    expect(a.sent).toHaveLength(1);
+    source.close();
+    target.close();
+    engine.close();
   });
 
   it("sends incremental deltas after the initial full peer snapshot", async () => {

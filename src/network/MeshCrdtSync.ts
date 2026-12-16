@@ -3,6 +3,7 @@ import { canonicalJson, GCounter, ORSet } from "./Crdt";
 import type { GCounterState, ORSetState } from "./Crdt";
 import type { Room } from "./Room";
 import type { ReplicaStabilityTracker } from "./ReplicaStabilityTracker";
+import type { SelfHealingEngine } from "./SelfHealingEngine";
 
 export interface MeshCrdtSnapshot {
   version: 1;
@@ -53,6 +54,8 @@ export interface MeshCrdtSyncOptions {
   requireSignatures?: boolean;
   /** Persist a validated local snapshot before publishing or relaying it. */
   persistSnapshot?: (snapshot: MeshCrdtSnapshot) => void | Promise<void>;
+  /** Optional event-driven coordinator for bounded CRDT snapshot resynchronization. */
+  selfHealing?: SelfHealingEngine;
 }
 
 export interface MeshCrdtSyncEvents {
@@ -111,6 +114,9 @@ export class MeshCrdtSync {
   private lastPublishedSnapshot?: MeshCrdtSnapshot;
   private publishTail: Promise<void> = Promise.resolve();
   private closed = false;
+  private sendFailureCount = 0;
+  private unregisterSelfHealingRepair: (() => void) | undefined;
+  private readonly selfHealingRepairId: string;
   private readonly replicaId: string;
   private readonly maxHops: number;
   private readonly maxSeenFrames: number;
@@ -125,6 +131,7 @@ export class MeshCrdtSync {
     private readonly options: MeshCrdtSyncOptions = {}
   ) {
     this.replicaId = options.replicaId ?? room.options.localPlayerId;
+    this.selfHealingRepairId = `crdt-resync:${room.options.gameId}:${room.options.roomId}:${this.replicaId}`;
     if (!validId(this.replicaId)) throw new TypeError("replicaId must contain between 1 and 128 characters.");
     this.maxHops = options.maxHops ?? 8;
     this.maxSeenFrames = options.maxSeenFrames ?? 10000;
@@ -152,6 +159,15 @@ export class MeshCrdtSync {
     }
     if (!!options.signPayload !== !!options.verifyPayload) {
       throw new TypeError("signPayload and verifyPayload must be configured together.");
+    }
+
+    if (options.selfHealing?.enabled) {
+      this.unregisterSelfHealingRepair = options.selfHealing.registerRepair(this.selfHealingRepairId, async () => {
+        if (this.closed) return false;
+        const failuresBefore = this.sendFailureCount;
+        await this.syncNow();
+        return this.sendFailureCount === failuresBefore;
+      }, "safe", { maxAttempts: 2 });
     }
 
     this.unsubscribers.push(
@@ -242,7 +258,11 @@ export class MeshCrdtSync {
   /** Broadcast current state; await completion of any configured signing operation. */
   async syncNow(): Promise<void> {
     this.assertOpen();
+    const failuresBefore = this.sendFailureCount;
     await this.publishSnapshotAsync();
+    if (this.sendFailureCount > failuresBefore) {
+      throw new Error("CRDT snapshot resynchronization could not reach every currently attached peer.");
+    }
   }
 
   /** Remove listeners; the Room and its PeerConnections remain open. */
@@ -250,6 +270,8 @@ export class MeshCrdtSync {
     if (this.closed) return;
     this.closed = true;
     for (const unsubscribe of this.unsubscribers.splice(0)) unsubscribe();
+    this.unregisterSelfHealingRepair?.();
+    this.unregisterSelfHealingRepair = undefined;
     this.events.removeAllListeners();
   }
 
@@ -510,7 +532,16 @@ export class MeshCrdtSync {
       }
       this.room.sendTo(peerId, MESSAGE_TYPE, frame, "reliable");
     } catch (error) {
+      if (this.sendFailureCount < Number.MAX_SAFE_INTEGER) this.sendFailureCount += 1;
       this.emitError(peerId, error);
+      if (this.options.selfHealing?.enabled
+        && !(error instanceof TypeError) && !(error instanceof RangeError)) {
+        void this.options.selfHealing.report({
+          id: this.selfHealingRepairId,
+          reason: "A CRDT frame could not be sent to an attached peer.",
+          data: { peerId }
+        }).catch(() => undefined);
+      }
     }
   }
 

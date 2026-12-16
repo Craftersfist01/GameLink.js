@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { Database } from "../src/database/Database";
 import { ReliableOutbox } from "../src/network/ReliableOutbox";
+import { SelfHealingEngine } from "../src/network/SelfHealingEngine";
 import type { PeerConnection, PeerConnectionEvents } from "../src/network/PeerConnection";
 
 class FakePeer {
@@ -91,6 +92,28 @@ describe("ReliableOutbox", () => {
     secondPeer.acknowledge(secondPeer.sent[0].id);
     await vi.waitFor(async () => expect(await outbox.count()).toBe(0));
     outbox.close();
+    db.close();
+  });
+
+
+  it("uses guarded self-healing to retry a failed delivery only in auto mode", async () => {
+    const db = await Database.open({ adapter: "memory" });
+    const engine = new SelfHealingEngine({ mode: "auto", cooldownMs: 0 });
+    const outbox = new ReliableOutbox(db, {
+      gameId: "game",
+      roomId: "room",
+      selfHealing: engine
+    });
+    await outbox.enqueue("state-change", { score: 9 });
+    const peer = new FakePeer();
+    await outbox.attach(asPeer(peer));
+    peer.fail(peer.sent[0].id);
+    await vi.waitFor(() => expect(peer.sent).toHaveLength(2));
+    expect(await outbox.count()).toBe(1);
+    peer.acknowledge(peer.sent[1].id);
+    await vi.waitFor(async () => expect(await outbox.count()).toBe(0));
+    outbox.close();
+    engine.close();
     db.close();
   });
 

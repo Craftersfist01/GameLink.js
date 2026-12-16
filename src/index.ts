@@ -62,6 +62,7 @@ export type {
   SelfHealingIncident,
   SelfHealingRepair,
   SelfHealingRepairContext,
+  SelfHealingRepairOptions,
   SelfHealingEvents
 } from "./network/SelfHealingEngine";
 export type { ReconnectManagerOptions, ReconnectManagerEvents, ReconnectContext, ReconnectStatus } from "./network/ReconnectManager";

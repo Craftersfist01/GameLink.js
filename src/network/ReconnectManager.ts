@@ -1,6 +1,7 @@
 import { EventEmitter } from "../core/EventEmitter";
 import type { PeerConnection } from "./PeerConnection";
 import type { ReliableOutbox } from "./ReliableOutbox";
+import type { SelfHealingEngine } from "./SelfHealingEngine";
 
 export type ReconnectStatus =
   | "idle"
@@ -25,6 +26,8 @@ export interface ReconnectManagerOptions {
   connect: (context: ReconnectContext) => Promise<PeerConnection>;
   /** Optional durable queue to attach to each replacement peer. */
   outbox?: ReliableOutbox;
+  /** Optional event-driven recovery coordinator for one bounded retry cycle after exhaustion. */
+  selfHealing?: SelfHealingEngine;
   /** Maximum automatic attempts before entering "exhausted". Defaults to 5. */
   maxAttempts?: number;
   /** Base delay before the first retry. Defaults to 500 ms. */
@@ -62,6 +65,9 @@ export class ReconnectManager {
   private attempts = 0;
   private closed = false;
   private currentStatus: ReconnectStatus;
+  private unsubscribeSelfHealingState: (() => void) | undefined;
+  private unregisterSelfHealingRepair: (() => void) | undefined;
+  private selfHealingRecoveryUsed = false;
 
   constructor(initialPeer: PeerConnection, private readonly options: ReconnectManagerOptions) {
     for (const [name, value] of Object.entries({
@@ -85,6 +91,7 @@ export class ReconnectManager {
     this.currentStatus = initialPeer.connectionState === "connected" && initialPeer.isReady
       ? "connected"
       : "idle";
+    this.registerSelfHealing(initialPeer);
     this.subscribe(initialPeer);
 
     if (initialPeer.connectionState === "failed" || initialPeer.connectionState === "disconnected") {
@@ -130,10 +137,45 @@ export class ReconnectManager {
     this.unsubscribeClose = undefined;
     this.unsubscribeChannelsReady?.();
     this.unsubscribeChannelsReady = undefined;
+    this.disposeSelfHealing();
     this.options.outbox?.detach();
     this.peer.close();
     this.setStatus("closed");
     this.events.removeAllListeners();
+  }
+
+  private registerSelfHealing(initialPeer: PeerConnection): void {
+    const engine = this.options.selfHealing;
+    if (!engine?.enabled) return;
+    const id = `reconnect:${initialPeer.gameId}:${initialPeer.roomId}:${initialPeer.playerId}`;
+    this.unregisterSelfHealingRepair = engine.registerRepair(id, async () => {
+      if (this.closed) return false;
+      if (this.currentStatus === "connected") return true;
+      let recovered = await this.reconnectNow();
+      // Exhaustion can be emitted just before the failed attempt's promise settles.
+      // Once it settles, a second call starts the single recovery cycle.
+      if (!recovered && this.currentStatus === "exhausted") recovered = await this.reconnectNow();
+      return recovered;
+    }, "safe", { maxAttempts: 1 });
+    this.unsubscribeSelfHealingState = this.on("statechange", ({ status }) => {
+      if (status === "connected") {
+        this.selfHealingRecoveryUsed = false;
+        return;
+      }
+      if (status !== "exhausted" || this.selfHealingRecoveryUsed || this.closed) return;
+      this.selfHealingRecoveryUsed = true;
+      void engine.report({
+        id,
+        reason: "The bounded automatic reconnect attempts were exhausted."
+      }).catch(() => undefined);
+    });
+  }
+
+  private disposeSelfHealing(): void {
+    this.unsubscribeSelfHealingState?.();
+    this.unsubscribeSelfHealingState = undefined;
+    this.unregisterSelfHealingRepair?.();
+    this.unregisterSelfHealingRepair = undefined;
   }
 
   private subscribe(peer: PeerConnection): void {
@@ -172,6 +214,7 @@ export class ReconnectManager {
     this.unsubscribeState?.();
     this.unsubscribeClose?.();
     this.unsubscribeChannelsReady?.();
+    this.disposeSelfHealing();
     this.options.outbox?.detach();
     this.setStatus("closed");
     this.events.removeAllListeners();
