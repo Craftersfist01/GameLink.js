@@ -32,6 +32,7 @@ export interface RoomSessionEvents {
 }
 
 const PRESENCE_MESSAGE = "gamelink:session:presence";
+const ROLE_MESSAGE = "gamelink:session:role";
 const MAX_PLAYER_NAME_LENGTH = 64;
 const MAX_PROFILE_BYTES = 4 * 1024;
 function isProfile(value: unknown): value is PlayerProfile {
@@ -112,14 +113,24 @@ export class RoomSession {
         this.updatePlayer(playerId, { connectionState: "connected" })),
       options.room.on("peerleave", ({ playerId }) => this.removePlayer(playerId)),
       options.room.on("message", ({ playerId, message }) => {
+        if (message.type === ROLE_MESSAGE) {
+          const payload = message.payload as { targetPlayerId?: unknown; role?: unknown };
+          if (playerId !== options.hostPlayerId || typeof payload?.targetPlayerId !== "string"
+            || !["player", "spectator", "moderator"].includes(String(payload.role))) {
+            this.events.emit("error", { playerId, error: new Error("Rejected invalid role assignment.") });
+            return;
+          }
+          if (payload.targetPlayerId === this.localPlayer.playerId) this.updateLocal({ role: payload.role as PlayerRole });
+          else this.updatePlayer(payload.targetPlayerId, { role: payload.role as PlayerRole });
+          return;
+        }
         if (message.type !== PRESENCE_MESSAGE) return;
         if (!isPresencePayload(message.payload)) {
           this.events.emit("error", { playerId, error: new Error("Received invalid player presence data.") });
           return;
         }
         this.updatePlayer(playerId, { name: message.payload.name, ready: message.payload.ready,
-          ...(message.payload.profile === undefined ? {} : { profile: normalizeProfile(message.payload.profile) }),
-          ...(message.payload.role === undefined || playerId !== options.hostPlayerId ? {} : { role: message.payload.role })
+          ...(message.payload.profile === undefined ? {} : { profile: normalizeProfile(message.payload.profile) })
         });
       }),
       options.room.on("error", ({ playerId, error }) => this.events.emit("error", { playerId, error })),
@@ -191,7 +202,9 @@ export class RoomSession {
     if (!["player", "spectator", "moderator"].includes(role)) throw new TypeError("Unsupported assigned role.");
     if (!this.players.has(playerId)) throw new Error("Player is not connected to this room.");
     this.updatePlayer(playerId, { role });
-    this.options.room.sendTo(playerId, PRESENCE_MESSAGE, { name: this.localPlayer.name, ready: this.localPlayer.ready, role, profile: this.localPlayer.profile });
+    for (const peerId of this.players.keys()) {
+      this.options.room.sendTo(peerId, ROLE_MESSAGE, { targetPlayerId: playerId, role });
+    }
   }
 
   close(): void {
