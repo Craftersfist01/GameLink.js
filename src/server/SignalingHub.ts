@@ -312,7 +312,8 @@ export class SignalingHub {
       || room.inviteExpiresAt !== metadata.inviteExpiresAt
       || room.roomSecretHash !== metadata.roomSecretHash
       || room.inviteId !== metadata.inviteId
-      || room.oneTime !== metadata.oneTime || room.inviteRevoked
+      || room.oneTime !== metadata.oneTime
+      || (room.inviteRevoked && context.playerId !== room.hostPlayerId)
       || (room.oneTime && room.inviteConsumed && context.playerId !== room.hostPlayerId))) {
       this.reject(client, "Room invite is invalid, revoked, expired or already used.", 1008); return;
     }
