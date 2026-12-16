@@ -26,9 +26,11 @@ type NegotiationSignal = {
   type: "offer" | "answer";
   fromPlayerId: string;
   signal: string;
+  receivedAt: number;
 };
 
 const MAX_BUFFERED_SIGNALS = 64;
+const BUFFERED_SIGNAL_TTL_MS = 30_000;
 
 /**
  * Connects the optional authenticated SignalingClient to the WebRTC transport
@@ -71,7 +73,7 @@ export function createSignalingWebRTCTransportAdapter(
       const oldest = buffered.keys().next().value as string | undefined;
       if (oldest) buffered.delete(oldest);
     }
-    buffered.set(key, signal);
+    buffered.set(key, { ...signal, receivedAt: Date.now() });
   };
 
   const subscriptions = [
@@ -101,7 +103,7 @@ export function createSignalingWebRTCTransportAdapter(
     const queued = buffered.get(key);
     if (queued) {
       buffered.delete(key);
-      return Promise.resolve(queued);
+      if (Date.now() - queued.receivedAt <= BUFFERED_SIGNAL_TTL_MS) return Promise.resolve(queued);
     }
     if (waiters.has(key)) return Promise.reject(new Error("A negotiation for this peer is already waiting."));
     return new Promise((resolve, reject) => {
@@ -141,7 +143,7 @@ export function createSignalingWebRTCTransportAdapter(
     });
 
     try {
-      if (localPlayerId.localeCompare(remotePlayerId) < 0) {
+      if (localPlayerId < remotePlayerId) {
         const offer = await peer.createOffer();
         signaling.sendOffer(remotePlayerId, offer);
         const answer = await waitForSignal("answer", remotePlayerId);
