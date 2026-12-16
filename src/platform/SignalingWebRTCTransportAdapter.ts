@@ -161,7 +161,7 @@ export function createSignalingWebRTCTransportAdapter(
       peer.close();
       throw error;
     }
-  }, { readyTimeoutMs: options.readyTimeoutMs });
+  }, options.readyTimeoutMs === undefined ? {} : { readyTimeoutMs: options.readyTimeoutMs });
 
   return {
     connect: async (transportOptions): Promise<PlatformTransportConnection> => {
