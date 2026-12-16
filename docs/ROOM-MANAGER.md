@@ -52,3 +52,12 @@ The manager supports multiple rooms with the same game ID as long as their room 
 This API does not create a signaling server, discover peers, authenticate player identities, reserve capacity, or guarantee a successful WebRTC path. The supplied `PlatformTransportAdapter` owns peer connection/signaling. A host ID is an expected peer identifier, not cryptographic proof. Applications must authenticate peers before connecting them and must not treat a P2P lobby host as trusted authority for competitive game results.
 
 The room manager is local lifecycle orchestration. Invite revocation/one-time consumption, a hosted join page, and secure host migration are separate capabilities and are not provided by this API.
+
+
+## Invite lifecycle (optional signaling backend)
+
+Create a version-2 invite with `createRoomInvite({ gameId, roomId, signalingUrl, oneTime: true })`. Pass its `secret`, `inviteId`, `expiresAt`, and `oneTime` into `SignalingClient` as `roomSecret`, `inviteId`, `inviteExpiresAt`, and `inviteOneTime`, with `inviteOnly: true`. The same invite payload must be supplied by the joining peer. A one-time invite allows the host to create the room and exactly one guest to consume it; subsequent attempts are rejected. The reference Redis adapter enforces consumption atomically across server instances.
+
+The host can revoke the current invite with `signaling.revokeInvite()`. To rotate it, create a replacement invite for the same game and room and call `signaling.rotateInvite(replacementInvite)`. Rotation invalidates the previous secret and ID. These management commands are authorized against the authenticated host identity in the single-process hub and the Redis room's recorded host identity in clustered deployments. Reusable invites remain valid until revoked, rotated or expired.
+
+The signaling hub holds invite state in memory when no cluster is configured, so restart loses that state. Production multi-instance deployments must use the included Redis cluster adapter; custom cluster adapters must implement atomic one-time admission plus host-authorized `revokeInvite` and `rotateInvite`. Invite secrets are bearer credentials: do not log them or put them in URL query strings. The invite URL helper keeps the payload in the fragment.
