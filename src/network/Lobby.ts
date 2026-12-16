@@ -287,8 +287,8 @@ export class Lobby {
   assignPlayer(playerId: string, teamId: string): void {
     this.assertHost();
     this.assertWaiting();
-    if (!this.session.getPlayer(playerId)) throw new Error(`Player "${playerId}" is not in this room.`);
     const player = this.session.getPlayer(playerId);
+    if (!player) throw new Error(`Player "${playerId}" is not in this room.`);
     if (player.role === "spectator" && !this.allowSpectators) throw new Error("Spectators are disabled for this lobby.");
     const target = this.requireTeam(teamId);
     if (target.playerIds.length >= this.maxPlayersPerTeam) throw new Error("Team has reached its player limit.");
