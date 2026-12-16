@@ -11,6 +11,7 @@ class FakeRoom {
   readonly events = new EventEmitter<RoomEvents>();
   readonly peers = new Map<string, FakeRoom>();
   readonly sent: Array<{ type: string; payload: unknown }> = [];
+  sendAttempts = 0;
   failNextSend = 0;
   constructor(readonly options: RoomOptions) {}
   on<K extends keyof RoomEvents>(event: K, listener: (payload: RoomEvents[K]) => void): () => void {
@@ -24,6 +25,7 @@ class FakeRoom {
     other.events.emit("peerready", { playerId: this.options.localPlayerId });
   }
   sendTo(peerId: string, type: string, payload: unknown): string {
+    this.sendAttempts += 1;
     if (this.failNextSend > 0) {
       this.failNextSend -= 1;
       throw new Error("temporary peer send failure");
@@ -243,7 +245,8 @@ describe("MeshCrdtSync", () => {
 
     await vi.waitFor(() => expect(target.counter("score").value).toBe(3));
     // One initial send fails; the bounded self-healing snapshot retry succeeds.
-    expect(a.sent).toHaveLength(2);
+    expect(a.sendAttempts).toBe(2);
+    expect(a.sent).toHaveLength(1);
     source.close();
     target.close();
     engine.close();
