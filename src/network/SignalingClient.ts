@@ -22,6 +22,9 @@ export interface SignalingClientOptions {
   token: string;
   discoverable?: boolean;
   roomName?: string;
+  inviteOnly?: boolean;
+  roomSecret?: string;
+  inviteExpiresAt?: number;
   connectTimeoutMs?: number;
   maxMessageBytes?: number;
   createWebSocket?: (url: string) => SignalingClientSocket;
@@ -78,6 +81,21 @@ export class SignalingClient {
     if (options.roomName !== undefined
       && (typeof options.roomName !== "string" || options.roomName.trim().length === 0 || options.roomName.trim().length > 80)) {
       throw new TypeError("roomName must contain 1 to 80 characters.");
+    }
+    if (options.inviteOnly !== undefined && typeof options.inviteOnly !== "boolean") {
+      throw new TypeError("inviteOnly must be a boolean.");
+    }
+    if (options.inviteOnly === true) {
+      if (options.discoverable === true) throw new TypeError("Invite-only rooms cannot be publicly discoverable.");
+      if (typeof options.roomSecret !== "string" || !/^[a-f0-9]{64}$/.test(options.roomSecret)) {
+        throw new TypeError("Invite-only rooms require a 256-bit roomSecret.");
+      }
+      if (!Number.isSafeInteger(options.inviteExpiresAt) || (options.inviteExpiresAt as number) <= Date.now()
+        || (options.inviteExpiresAt as number) > Date.now() + 7 * 24 * 60 * 60 * 1000) {
+        throw new TypeError("Invite-only rooms require a future inviteExpiresAt timestamp.");
+      }
+    } else if (options.roomSecret !== undefined || options.inviteExpiresAt !== undefined) {
+      throw new TypeError("roomSecret and inviteExpiresAt require inviteOnly: true.");
     }
     if (options.connectTimeoutMs !== undefined
       && (!Number.isSafeInteger(options.connectTimeoutMs) || options.connectTimeoutMs <= 0)) {
@@ -145,7 +163,10 @@ export class SignalingClient {
             roomId: this.options.roomId,
             token: this.options.token,
             ...(this.options.discoverable === undefined ? {} : { discoverable: this.options.discoverable }),
-            ...(this.options.roomName === undefined ? {} : { roomName: this.options.roomName.trim() })
+            ...(this.options.roomName === undefined ? {} : { roomName: this.options.roomName.trim() }),
+            ...(this.options.inviteOnly === true ? {
+              inviteOnly: true, roomSecret: this.options.roomSecret, inviteExpiresAt: this.options.inviteExpiresAt
+            } : {})
           });
         } catch (error) {
           finish(error instanceof Error ? error : new Error(String(error)));
