@@ -24,6 +24,8 @@ export interface SignalingRoomMetadata {
   inviteOnly: boolean;
   roomSecretHash?: string;
   inviteExpiresAt?: number;
+  inviteId?: string;
+  oneTime?: boolean;
 }
 export type SignalingClusterDelivery =
   | { kind: "relay"; context: SignalingJoinContext; targetPlayerId: string; payload: Record<string, unknown> }
@@ -41,6 +43,8 @@ export interface SignalingClusterAdapter {
   publishPresence(context: SignalingJoinContext, event: "peer-joined" | "peer-left"): Promise<void>;
   subscribe(listener: (delivery: SignalingClusterDelivery) => void): () => void;
   consumeRateLimit?(key: string, limit: number, windowMs: number): Promise<boolean>;
+  revokeInvite?(context: SignalingJoinContext, inviteId: string): Promise<boolean>;
+  rotateInvite?(context: SignalingJoinContext, metadata: SignalingRoomMetadata): Promise<boolean>;
   close?(): Promise<void>;
 }
 export interface SignalingHubOptions {
@@ -68,6 +72,11 @@ interface SignalingRoom {
   inviteOnly: boolean;
   roomSecretHash?: string;
   inviteExpiresAt?: number;
+  inviteId?: string;
+  oneTime: boolean;
+  inviteConsumed: boolean;
+  inviteRevoked: boolean;
+  hostPlayerId: string;
 }
 const SIGNAL_PROTOCOL = "gamelink-signaling";
 const SIGNAL_VERSION = 1;
@@ -191,6 +200,7 @@ export class SignalingHub {
     }
     if (input.type === "join") { await this.join(client, input); return; }
     if (input.type === "leave") { this.detach(client); return; }
+    if (input.type === "invite-revoke" || input.type === "invite-rotate") { await this.manageInvite(client, input); return; }
     if (input.type === "offer" || input.type === "answer" || input.type === "ice") {
       await this.relay(client, input); return;
     }
@@ -233,6 +243,8 @@ export class SignalingHub {
     const inviteOnly = input.inviteOnly === true;
     let roomSecretHash: string | undefined;
     let inviteExpiresAt: number | undefined;
+    let inviteId: string | undefined;
+    let oneTime = false;
     if (inviteOnly) {
       if (input.discoverable === true) {
         this.reject(client, "Invite-only rooms cannot be publicly discoverable.");
@@ -255,7 +267,17 @@ export class SignalingHub {
         return;
       }
       inviteExpiresAt = input.inviteExpiresAt as number;
-    } else if (input.roomSecret !== undefined || input.inviteExpiresAt !== undefined) {
+      if (input.inviteId !== undefined && (typeof input.inviteId !== "string" || !/^[a-f0-9]{32}$/.test(input.inviteId))) {
+        this.reject(client, "inviteId must be a 128-bit hexadecimal identifier."); return;
+      }
+      if (input.inviteOneTime !== undefined && typeof input.inviteOneTime !== "boolean") {
+        this.reject(client, "inviteOneTime must be a boolean."); return;
+      }
+      inviteId = input.inviteId as string | undefined;
+      oneTime = input.inviteOneTime === true;
+      if (oneTime && !inviteId) { this.reject(client, "One-time invites require inviteId."); return; }
+    } else if (input.roomSecret !== undefined || input.inviteExpiresAt !== undefined
+      || input.inviteId !== undefined || input.inviteOneTime !== undefined) {
       this.reject(client, "roomSecret and inviteExpiresAt require inviteOnly: true.");
       return;
     }
@@ -264,7 +286,9 @@ export class SignalingHub {
       ...(typeof input.roomName === "string" ? { name: input.roomName.trim() } : {}),
       inviteOnly,
       ...(roomSecretHash ? { roomSecretHash } : {}),
-      ...(inviteExpiresAt !== undefined ? { inviteExpiresAt } : {})
+      ...(inviteExpiresAt !== undefined ? { inviteExpiresAt } : {}),
+      ...(inviteId !== undefined ? { inviteId } : {}),
+      oneTime
     };
     const context: SignalingJoinContext = { gameId: input.gameId, roomId: input.roomId, playerId: identity.playerId };
     const key = roomKey(context.gameId, context.roomId);
@@ -280,8 +304,11 @@ export class SignalingHub {
     }
     if (room?.inviteOnly && (room.inviteExpiresAt === undefined || room.inviteExpiresAt <= Date.now()
       || room.inviteExpiresAt !== metadata.inviteExpiresAt
-      || room.roomSecretHash !== metadata.roomSecretHash)) {
-      this.reject(client, "Room invite is invalid or expired.", 1008); return;
+      || room.roomSecretHash !== metadata.roomSecretHash
+      || room.inviteId !== metadata.inviteId
+      || room.oneTime !== metadata.oneTime || room.inviteRevoked
+      || (room.oneTime && room.inviteConsumed))) {
+      this.reject(client, "Room invite is invalid, revoked, expired or already used.", 1008); return;
     }
     if (!this.options.cluster && room && room.clients.size >= this.maxPlayersPerRoom) {
       this.reject(client, "Room is full.", 1008); return;
@@ -316,13 +343,20 @@ export class SignalingHub {
       }
     }
 
+    const isNewRoom = !room;
     room ??= {
       clients: new Map(), discoverable: metadata.discoverable,
       ...(metadata.name ? { name: metadata.name } : {}),
       inviteOnly: metadata.inviteOnly,
       ...(metadata.roomSecretHash ? { roomSecretHash: metadata.roomSecretHash } : {}),
-      ...(metadata.inviteExpiresAt !== undefined ? { inviteExpiresAt: metadata.inviteExpiresAt } : {})
+      ...(metadata.inviteExpiresAt !== undefined ? { inviteExpiresAt: metadata.inviteExpiresAt } : {}),
+      ...(metadata.inviteId !== undefined ? { inviteId: metadata.inviteId } : {}),
+      oneTime: metadata.oneTime,
+      inviteConsumed: false,
+      inviteRevoked: false,
+      hostPlayerId: context.playerId
     };
+    if (!isNewRoom && room.inviteOnly && room.oneTime) room.inviteConsumed = true;
     this.rooms.set(key, room);
     client.context = context;
     room.clients.set(context.playerId, client);
@@ -335,6 +369,56 @@ export class SignalingHub {
       this.trackCluster(this.options.cluster.publishPresence(context, "peer-joined").catch(error => this.report(error, client)));
     }
     this.events.emit("join", context);
+  }
+
+
+  private async manageInvite(client: JoinedClient, input: Record<string, unknown>): Promise<void> {
+    const context = client.context;
+    if (!context.playerId) { this.reject(client, "Join a room before managing its invite."); return; }
+    const key = roomKey(context.gameId, context.roomId);
+    const room = this.rooms.get(key);
+    if (!room || room.hostPlayerId !== context.playerId || !room.inviteOnly) {
+      this.reject(client, "Only the room host may manage its invite.", 1008); return;
+    }
+    if (input.type === "invite-revoke") {
+      if (typeof input.inviteId !== "string" || input.inviteId !== room.inviteId) {
+        this.reject(client, "Invite revocation does not match the active invite.", 1008); return;
+      }
+      room.inviteRevoked = true;
+      if (this.options.cluster?.revokeInvite) {
+        const revoked = await this.options.cluster.revokeInvite(context, input.inviteId);
+        if (!revoked) { this.reject(client, "Could not revoke the active invite.", 1011); return; }
+      } else if (this.options.cluster) {
+        this.reject(client, "The configured cluster adapter does not support invite revocation.", 1011); return;
+      }
+      this.send(client, { type: "invite-revoked", inviteId: input.inviteId });
+      return;
+    }
+    if (typeof input.secret !== "string" || !/^[a-f0-9]{64}$/.test(input.secret)
+      || typeof input.inviteId !== "string" || !/^[a-f0-9]{32}$/.test(input.inviteId)
+      || typeof input.inviteOneTime !== "boolean"
+      || !Number.isSafeInteger(input.inviteExpiresAt)
+      || (input.inviteExpiresAt as number) <= Date.now()
+      || (input.inviteExpiresAt as number) > Date.now() + MAX_ROOM_INVITE_TTL_MS) {
+      this.reject(client, "Replacement invite is invalid or expired."); return;
+    }
+    const metadata: SignalingRoomMetadata = {
+      discoverable: room.discoverable, ...(room.name ? { name: room.name } : {}), inviteOnly: true,
+      roomSecretHash: await hashRoomSecret(input.secret), inviteExpiresAt: input.inviteExpiresAt as number,
+      inviteId: input.inviteId, oneTime: input.inviteOneTime
+    };
+    if (this.options.cluster) {
+      if (!this.options.cluster.rotateInvite || !await this.options.cluster.rotateInvite(context, metadata)) {
+        this.reject(client, "The configured cluster adapter could not rotate the invite.", 1011); return;
+      }
+    }
+    room.roomSecretHash = metadata.roomSecretHash;
+    room.inviteExpiresAt = metadata.inviteExpiresAt;
+    room.inviteId = metadata.inviteId;
+    room.oneTime = metadata.oneTime ?? false;
+    room.inviteConsumed = false;
+    room.inviteRevoked = false;
+    this.send(client, { type: "invite-rotated", inviteId: input.inviteId, expiresAt: input.inviteExpiresAt });
   }
 
   private async relay(client: JoinedClient, input: Record<string, unknown>): Promise<void> {
