@@ -324,7 +324,7 @@ Bereits vorhanden:
 
 Noch offen:
 - [ ] Einheitliches `PeerTransport`-Interface und WebRTC-Adapter.
-- [ ] Signaling als austauschbare Strategie: manuelles QR, Copy/Paste, WebSocket oder externer Dienst.
+- [~] Manuelles QR/Copy-Paste und WebSocket-Referenzclient/-backend sind vorhanden; ein einheitliches austauschbares Signaling-Interface für beliebige externe Dienste bleibt offen.
 - [ ] Trickle-ICE-/Signaling-Strategie für große SDP-/ICE-Daten festlegen.
 - [ ] Mehrere gleichzeitige Peers über eine stabile Network-Fassade verwalten.
 - [ ] Peer-Verbindungsqualität, RTT/Ping, Jitter, Paket-/Nachrichtenraten und Datenvolumen messen.
