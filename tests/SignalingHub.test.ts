@@ -68,6 +68,8 @@ describe("SignalingHub invite lifecycle", () => {
     join(guest, "guest"); await flush();
     guest.receive({ type: "invite-revoke", inviteId: inviteA }); await flush();
     expect(guest.last()?.type).toBe("error");
+    guest.receive({ type: "invite-rotate", secret: secretB, inviteId: inviteB, inviteExpiresAt: expiresAt(), inviteOneTime: false }); await flush();
+    expect(guest.last()?.type).toBe("error");
     join(laterGuest, "later"); await flush();
     expect(laterGuest.last()?.type).toBe("joined");
     await hub.close();
