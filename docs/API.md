@@ -856,6 +856,57 @@ console.log(joined.playerId, joined.peers);
 The client also exposes `peer-left`, `answer`, `ice`, `error` and `close` events, plus `sendIceCandidate()`, `leave()` and `close()`. The current `PeerConnection` implementation gathers ICE candidates before returning an offer/answer (non-trickle mode), so separate ICE relay is only needed by applications implementing their own trickle-ICE flow. The backend remains optional: without it, applications can use QR/manual and copy/paste pairing with their own signaling exchange.
 
 
+### Signaling-to-WebRTC transport integration
+
+`createSignalingWebRTCTransportAdapter()` connects an already-authenticated `SignalingClient` to the platform transport contract. It creates `PeerConnection` instances, exchanges non-trickle offer/answer signals automatically and uses deterministic player-ID ordering so only one side initiates an offer for each peer pair.
+
+```ts
+import {
+  SignalingClient,
+  createSignalingWebRTCTransportAdapter,
+  TransportRoom
+} from "@gamelink-js/core";
+
+const signaling = new SignalingClient({
+  url: "wss://backend.example/signaling",
+  gameId: "my-game",
+  roomId: "room-123",
+  token: playerToken,
+  inviteOnly: true,
+  roomSecret: invite.secret,
+  inviteExpiresAt: invite.expiresAt
+});
+
+const transport = createSignalingWebRTCTransportAdapter(signaling);
+const joined = await signaling.connect();
+const room = new TransportRoom({
+  gameId: joined.gameId,
+  roomId: joined.roomId,
+  localPlayerId: joined.playerId,
+  transport
+});
+
+for (const peerId of joined.peers) {
+  await room.connectPeer(peerId);
+}
+signaling.on("peer-joined", ({ playerId }) => {
+  void room.connectPeer(playerId).catch(error => console.error("Peer connection failed", error));
+});
+signaling.on("peer-left", ({ playerId }) => room.removePeer(playerId));
+
+room.on("message", ({ playerId, message }) => {
+  console.log(playerId, message.type, message.payload);
+});
+
+// When the game session ends:
+room.close();
+transport.close();
+signaling.leave();
+```
+
+The adapter buffers early offer/answer messages, bounds pending signaling messages, applies a negotiation timeout and closes peer connections when a remote player leaves. `transport.close()` releases its listeners and connections but deliberately does not close the `SignalingClient`; the application owns that authenticated session. It does not implement trickle ICE, host migration, game-state resynchronization or a server requirement for ordinary P2P pairing. If no backend is configured, keep using manual QR/copy-paste signaling with `createWebRTCTransportAdapter()`.
+
+
 ## Invite-only room links
 
 Use `createRoomInvite()` to generate a 256-bit room secret and an expiring room invite. The secret is kept in the URL fragment and is not sent to the join-page web server in the HTTP request. The helper replaces any existing fragment, so use a dedicated join-page URL. The reference signaling backend stores only a SHA-256 hash of the secret and enforces the expiration during room admission.
