@@ -147,3 +147,18 @@ export type {
   CreatePairingInviteOptions,
   ParsePairingInviteOptions
 } from "./network/PairingInvite";
+
+
+export {
+  ROOM_INVITE_KIND,
+  ROOM_INVITE_VERSION,
+  DEFAULT_ROOM_INVITE_TTL_MS,
+  MAX_ROOM_INVITE_TTL_MS,
+  MAX_ROOM_INVITE_BYTES,
+  createRoomInvite,
+  serializeRoomInvite,
+  createRoomInviteUrl,
+  parseRoomInvite,
+  parseRoomInviteUrl
+} from "./network/RoomInvite";
+export type { RoomInvite, CreateRoomInviteOptions, ParseRoomInviteOptions } from "./network/RoomInvite";

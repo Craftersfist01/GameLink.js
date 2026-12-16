@@ -339,15 +339,15 @@ Noch offen:
 Aktuell: [~] `Room` verwaltet bereits ausgehandelte PeerConnections lokal auf dem Host. Discovery, Join-Flow und Einladungssystem sind nicht vollständig implementiert.
 
 - [x] Authentifizierte öffentliche Room Discovery im Referenzbackend inkl. typisiertem SDK-Client; vollständiger Lifecycle inkl. Lock/Unlock und Lobby-Fassade bleibt offen.
-- [~] Öffentliche und nicht gelistete Räume unterscheiden; Nicht-gelistet ist Standard. Raumbezogene Invite-Autorisierung bleibt offen.
+- [x] Öffentliche und nicht gelistete Räume unterscheiden; Invite-only-Räume erzwingen ein 256-Bit-Secret und Ablaufzeit. Nicht-gelistete Räume ohne Invite-Only bleiben ungeschützt.
 - [ ] Zufällige, nicht erratbare Room-IDs und kurze Join-Codes mit Ablaufzeit definieren.
-- [x] Shareable Einladungslinks für bestehende versionierte Pairing-Payloads (URL-Fragment, Ablaufprüfung, keine Übertragung des SDP in HTTP-Requests); dedizierte Join-Seite und Rückkanal bleiben Integration der Anwendung.
-- [~] QR-Code als UI-/Transportadapter: Browser-Demo vorhanden; SDK stellt formatierte Payloads und nun auch Shareable-Link-Wrapper bereit.
+- [x] Room-Invite-Links mit Game-/Room-Scope, 256-Bit-Secret und serverseitig geprüfter Ablaufzeit unterstützen.
+- [~] QR-Code als UI-/Transportadapter im Pairing-Demo vorhanden; vollständiger Join-Page-Workflow bleibt App-Integration.
 - [ ] QR-Payload-Größen berücksichtigen; bei großen SDP-Daten auf Signalingdienst oder Copy/Paste ausweichen.
 - [~] Maximale Spielerzahl und Beitrittsregeln im SignalingHub/Redis-Join sind vorhanden; Discovery zeigt aktuelle Belegung. Room-spezifische Mindest-/Maximalwerte und vollständige Admission-Policies bleiben offen.
 - [ ] Mehrere parallele Räume pro GameLink-Instanz unterstützen und isolieren.
 - [ ] Host-Lifecycle, Host-Verlust und optionalen Host-Wechsel definieren.
-- [ ] Private Räume gegen unautorisierte Beitritte absichern.
+- [x] Invite-only-Räume prüfen ein 256-Bit-Room-Secret und die serverseitig gespeicherte Ablaufzeit; nicht gelistete Räume ohne Invite-Only bleiben ungeschützt.
 - [~] Signaling-Presence und Join/Leave sind implementiert; Discovery-HTTP-API ist getestet. Ein einheitliches SDK-Room-Lifecycle-Eventmodell bleibt offen.
 
 ### 7.3 Spieler und Presence

@@ -21,13 +21,16 @@ export interface SignalingJoinContext {
 export interface SignalingRoomMetadata {
   discoverable: boolean;
   name?: string;
+  inviteOnly: boolean;
+  roomSecretHash?: string;
+  inviteExpiresAt?: number;
 }
 export type SignalingClusterDelivery =
   | { kind: "relay"; context: SignalingJoinContext; targetPlayerId: string; payload: Record<string, unknown> }
   | { kind: "presence"; event: "peer-joined" | "peer-left"; context: SignalingJoinContext };
 /**
  * Optional cross-process room directory and signaling router.
- * Implementations must atomically enforce room capacity and player uniqueness.
+ * Implementations must atomically enforce room capacity, player uniqueness and all supplied admission metadata (invite mode, secret hash and expiry).
  */
 export interface SignalingClusterAdapter {
   readonly serverId: string;
@@ -62,6 +65,9 @@ interface SignalingRoom {
   clients: Map<string, JoinedClient>;
   discoverable: boolean;
   name?: string;
+  inviteOnly: boolean;
+  roomSecretHash?: string;
+  inviteExpiresAt?: number;
 }
 const SIGNAL_PROTOCOL = "gamelink-signaling";
 const SIGNAL_VERSION = 1;
@@ -77,6 +83,13 @@ function roomKey(gameId: string, roomId: string): string {
 function byteLength(value: string): number {
   return new TextEncoder().encode(value).byteLength;
 }
+async function hashRoomSecret(secret: string): Promise<string> {
+  const subtle = globalThis.crypto?.subtle;
+  if (!subtle) throw new Error("Secure room invite verification requires Web Crypto.");
+  const digest = await subtle.digest("SHA-256", new TextEncoder().encode(secret));
+  return Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2, "0")).join("");
+}
+const MAX_ROOM_INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 /** Authenticated signaling hub with optional Redis-backed cross-instance routing. */
 export class SignalingHub {
   readonly events = new EventEmitter<SignalingHubEvents>();
@@ -213,9 +226,45 @@ export class SignalingHub {
       this.reject(client, "roomName must contain 1 to 80 characters.");
       return;
     }
+    if (input.inviteOnly !== undefined && typeof input.inviteOnly !== "boolean") {
+      this.reject(client, "inviteOnly must be a boolean.");
+      return;
+    }
+    const inviteOnly = input.inviteOnly === true;
+    let roomSecretHash: string | undefined;
+    let inviteExpiresAt: number | undefined;
+    if (inviteOnly) {
+      if (input.discoverable === true) {
+        this.reject(client, "Invite-only rooms cannot be publicly discoverable.");
+        return;
+      }
+      if (typeof input.roomSecret !== "string" || !/^[a-f0-9]{64}$/.test(input.roomSecret)) {
+        this.reject(client, "Invite-only rooms require a 256-bit roomSecret.");
+        return;
+      }
+      if (!Number.isSafeInteger(input.inviteExpiresAt)
+        || (input.inviteExpiresAt as number) <= Date.now()
+        || (input.inviteExpiresAt as number) > Date.now() + MAX_ROOM_INVITE_TTL_MS) {
+        this.reject(client, "Room invite must expire within the next 7 days.");
+        return;
+      }
+      try { roomSecretHash = await hashRoomSecret(input.roomSecret); }
+      catch (error) {
+        this.report(error, client);
+        this.reject(client, "Secure room invite verification is unavailable.", 1011);
+        return;
+      }
+      inviteExpiresAt = input.inviteExpiresAt as number;
+    } else if (input.roomSecret !== undefined || input.inviteExpiresAt !== undefined) {
+      this.reject(client, "roomSecret and inviteExpiresAt require inviteOnly: true.");
+      return;
+    }
     const metadata: SignalingRoomMetadata = {
       discoverable: input.discoverable === true,
-      ...(typeof input.roomName === "string" ? { name: input.roomName.trim() } : {})
+      ...(typeof input.roomName === "string" ? { name: input.roomName.trim() } : {}),
+      inviteOnly,
+      ...(roomSecretHash ? { roomSecretHash } : {}),
+      ...(inviteExpiresAt !== undefined ? { inviteExpiresAt } : {})
     };
     const context: SignalingJoinContext = { gameId: input.gameId, roomId: input.roomId, playerId: identity.playerId };
     const key = roomKey(context.gameId, context.roomId);
@@ -225,6 +274,14 @@ export class SignalingHub {
     }
     if (room?.clients.has(context.playerId)) {
       this.reject(client, "This player is already connected to the room.", 1008); return;
+    }
+    if (room && room.inviteOnly !== metadata.inviteOnly) {
+      this.reject(client, "Room invite mode does not match the room's admission policy.", 1008); return;
+    }
+    if (room?.inviteOnly && (room.inviteExpiresAt === undefined || room.inviteExpiresAt <= Date.now()
+      || room.inviteExpiresAt !== metadata.inviteExpiresAt
+      || room.roomSecretHash !== metadata.roomSecretHash)) {
+      this.reject(client, "Room invite is invalid or expired.", 1008); return;
     }
     if (!this.options.cluster && room && room.clients.size >= this.maxPlayersPerRoom) {
       this.reject(client, "Room is full.", 1008); return;
@@ -249,7 +306,9 @@ export class SignalingHub {
       try { clusterPeers = await this.options.cluster.join(context, this.maxPlayersPerRoom, metadata); }
       catch (error) {
         this.report(error, client);
-        this.reject(client, "Could not join the distributed signaling room.", 1013); return;
+        const message = error instanceof Error && /room invite/i.test(error.message)
+          ? error.message : "Could not join the distributed signaling room.";
+        this.reject(client, message, /room invite/i.test(message) ? 1008 : 1013); return;
       }
       if (this.closed || !this.clients.has(client)) {
         this.trackCluster(this.options.cluster.leave(context).catch(error => this.report(error, client)));
@@ -259,7 +318,10 @@ export class SignalingHub {
 
     room ??= {
       clients: new Map(), discoverable: metadata.discoverable,
-      ...(metadata.name ? { name: metadata.name } : {})
+      ...(metadata.name ? { name: metadata.name } : {}),
+      inviteOnly: metadata.inviteOnly,
+      ...(metadata.roomSecretHash ? { roomSecretHash: metadata.roomSecretHash } : {}),
+      ...(metadata.inviteExpiresAt !== undefined ? { inviteExpiresAt: metadata.inviteExpiresAt } : {})
     };
     this.rooms.set(key, room);
     client.context = context;
