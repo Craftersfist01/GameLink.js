@@ -509,7 +509,7 @@ The SDK provides optional signing and verification hooks for relayed CRDT frames
 
 The following items are **not implemented as complete features** in the current version:
 
-- A complete high-level Lobby/Player API, hosted join-page UI, matchmaking, invite revocation/rotation and one-time invite consumption. Room discovery and invite-only admission are implemented in the optional reference backend.
+- A hosted join-page UI and matchmaking. The high-level room, player presence and lobby controls are implemented; player roles remain untrusted peer metadata. Invite revocation, rotation and one-time invite consumption are supported by the optional signaling backend.
 - Production TLS/WSS ingress, deployment-specific firewall/NAT configuration, monitoring and cross-browser/device validation. A Redis-backed multi-instance signaling adapter and distributed IP rate limiting are implemented in the reference backend.
 - A shared durable PostgreSQL adapter for replica stability membership; the SDK now provides the leased tracker and safe compaction API, but multi-process persistence must be configured by the application.
 - Network-authoritative team, turn and score synchronization; current helpers are local utilities.
@@ -598,3 +598,5 @@ The QR pairing demo uses the shared `PairingInvite` format: versioned offer/answ
 
 
 Automatic peer reconnect is optional on `TransportRoom` and delegates replacement negotiation to the configured transport adapter. It is disabled by default; applications must opt in and resynchronize game state after a replacement connection.
+
+Room invitations use version 2 payloads with unique IDs, expiry and optional one-time consumption. The room host can call `SignalingClient.revokeInvite()` or rotate to a newly generated invite with `rotateInvite()`. The reference Redis cluster enforces one-time consumption and host-only revoke/rotation atomically across instances. See [RoomManager and invite lifecycle](docs/ROOM-MANAGER.md).
