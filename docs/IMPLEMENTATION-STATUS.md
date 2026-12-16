@@ -92,9 +92,9 @@ CI is configured to exercise PostgreSQL 16 and Redis 7. A successful CI run is r
 ## Player presence lifecycle
 
 - RoomSession layers on the existing TransportRoom and does not create a signaling service or background server.
-- Remote membership and reconnection events are reflected as player presence; names and ready state are exchanged over reliable room messages.
-- Presence is informational only. Player identity, admission, authorization and competitive authority remain application-owned.
-- Host/guest role policy, team assignment and lobby start/pause transitions are not part of this layer and remain open.
+- Remote membership and reconnection events are reflected as player presence; bounded profile fields, names, readiness and descriptive roles are exchanged over reliable room messages.
+- The configured host can assign player, spectator and moderator role labels; these remain untrusted peer metadata, not cryptographic authorization.
+- Player identity, admission, authorization and competitive authority remain application-owned.
 
 
 ## Host-coordinated lobby
@@ -110,7 +110,9 @@ CI is configured to exercise PostgreSQL 16 and Redis 7. A successful CI run is r
 - `ManagedRoom` composes `TransportRoom` and `RoomSession`, exposes peer connect/remove, and creates the existing host-coordinated `Lobby` once the configured host is present.
 - Room keys are unique per game/room pair; leaving or closing a transport removes the managed room and its listeners.
 - The manager starts no server. Signaling and peer authentication remain adapter/application responsibilities.
-- Invite revocation and one-time consumption, a hosted join page, expanded lobby moderation/lock controls, and secure host migration remain open; the high-level facade does not claim to implement them.
+- The high-level facade does not itself render a hosted join page or implement secure host migration.
+- Lobby lock state, spectator policy, per-team limits, host kick and cancellable countdown are provided by the Lobby service; these are coordination controls, not a trusted security boundary.
+- Invite revocation and one-time consumption are provided by the optional signaling backend and Redis cluster adapter, not by RoomManager itself.
 
 
 ### Invite lifecycle
