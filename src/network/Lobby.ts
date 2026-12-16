@@ -86,7 +86,7 @@ function isSnapshot(value: unknown): value is LobbySnapshot {
     if (!isRecord(player)
       || typeof player.playerId !== "string"
       || typeof player.name !== "string"
-      || typeof player.ready !== "boolean()
+      || typeof player.ready !== "boolean"
       || !["connecting", "connected", "reconnecting"].includes(String(player.connectionState))) return false;
   }
   return true;
