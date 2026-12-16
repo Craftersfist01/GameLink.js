@@ -237,6 +237,7 @@ export class SignalingClient {
 
   revokeInvite(): void {
     this.assertJoined();
+    if (!this.activeInviteId) throw new Error("There is no active invite to revoke.");
     this.sendRaw({ type: "invite-revoke", inviteId: this.activeInviteId });
   }
 
