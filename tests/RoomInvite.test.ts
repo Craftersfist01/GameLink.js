@@ -15,12 +15,20 @@ describe("RoomInvite", () => {
     });
     expect(invite.secret).toHaveLength(64);
     expect(invite.secret).toMatch(/^[a-f0-9]{64}$/);
+    expect(invite.inviteId).toMatch(/^[a-f0-9]{32}$/);
+    expect(invite.oneTime).toBe(false);
     const link = createRoomInviteUrl(invite, "https://game.example/join?source=share");
     const url = new URL(link);
     expect(url.searchParams.get("source")).toBe("share");
     expect(url.search).not.toContain(invite.secret);
     expect(parseRoomInviteUrl(link, { now: 2_000 })).toEqual(invite);
     expect(parseRoomInvite(serializeRoomInvite(invite), { now: 2_000 })).toEqual(invite);
+  });
+
+  it("supports one-time invite metadata", () => {
+    const invite = createRoomInvite({ gameId: "game", roomId: "room", signalingUrl: "wss://backend.example/ws", oneTime: true, randomBytes });
+    expect(invite.oneTime).toBe(true);
+    expect(parseRoomInvite(serializeRoomInvite(invite))).toEqual(invite);
   });
 
   it("rejects expired, malformed and unsafe invites", () => {
