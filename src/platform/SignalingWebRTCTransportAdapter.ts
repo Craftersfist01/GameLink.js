@@ -1,7 +1,6 @@
 import { PeerConnection } from "../network/PeerConnection";
 import type { PeerConnectionOptions } from "../network/PeerConnection";
 import { SignalingClient } from "../network/SignalingClient";
-import type { SignalingClientEvents } from "../network/SignalingClient";
 import type {
   PlatformTransportAdapter,
   PlatformTransportConnection,
@@ -115,7 +114,7 @@ export function createSignalingWebRTCTransportAdapter(
     if (!remotePlayerId.trim() || remotePlayerId === localPlayerId) {
       throw new TypeError("peerId must identify another player.");
     }
-    knownPeers.add(...joined.peers);
+    for (const peerId of joined.peers) knownPeers.add(peerId);
     if (!knownPeers.has(remotePlayerId)) {
       throw new Error(`Player "${remotePlayerId}" is not a member of the signaling room.`);
     }
