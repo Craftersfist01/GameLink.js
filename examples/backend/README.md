@@ -120,3 +120,8 @@ The server cannot prove that a client-provided watermark reflects durable state.
 
 
 The repository also includes `replica-stability-service-client.mjs`, a trusted-backend-only HTTP helper for marking durable full-snapshot synchronization, advancing verified actor watermarks and reading the stable vector. The browser-facing `ReplicaStabilityClient` handles only player-authenticated registration, heartbeat and unregister. Keep the service registry secret on the game backend. Follow [the lifecycle guide](../../docs/REPLICA-LIFECYCLE.md) for the required ordering and watermark safety contract.
+
+
+### Room invite lifecycle
+
+The Redis signaling adapter now persists the invite ID, expiry, secret hash, one-time flag, consumed state, revocation state and original room host. Its Lua admission script atomically consumes a one-time invite, so simultaneous joins on different signaling instances cannot both use it. Host revoke and rotation operations are checked against the original host identity in Redis. If you provide a custom `SignalingClusterAdapter`, implement the corresponding atomic invite admission and `revokeInvite` / `rotateInvite` methods before enabling one-time or revocable invites.
