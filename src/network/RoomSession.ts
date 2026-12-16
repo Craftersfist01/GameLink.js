@@ -84,10 +84,8 @@ export class RoomSession {
       }),
       options.room.on("peerreconnecting", ({ playerId }) =>
         this.updatePlayer(playerId, { connectionState: "reconnecting" })),
-      options.room.on("peerreconnected", ({ playerId }) => {
-        this.updatePlayer(playerId, { connectionState: "connected" });
-        this.sendPresence(playerId);
-      }),
+      options.room.on("peerreconnected", ({ playerId }) =>
+        this.updatePlayer(playerId, { connectionState: "connected" })),
       options.room.on("peerleave", ({ playerId }) => this.removePlayer(playerId)),
       options.room.on("message", ({ playerId, message }) => {
         if (message.type !== PRESENCE_MESSAGE) return;
