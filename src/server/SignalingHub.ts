@@ -393,7 +393,7 @@ export class SignalingHub {
         this.reject(client, "Only the room host may revoke its invite.", 1008); return;
       }
       room.inviteRevoked = true;
-      this.send(client, { type: "invite-revoked", inviteId: input.inviteId });
+      this.send(client, { type: "invite-revoked", gameId: context.gameId, roomId: context.roomId, inviteId: input.inviteId });
       return;
     }
     if (typeof input.secret !== "string" || !/^[a-f0-9]{64}$/.test(input.secret)
@@ -422,7 +422,7 @@ export class SignalingHub {
     room.oneTime = metadata.oneTime ?? false;
     room.inviteConsumed = false;
     room.inviteRevoked = false;
-    this.send(client, { type: "invite-rotated", inviteId: input.inviteId, expiresAt: input.inviteExpiresAt });
+    this.send(client, { type: "invite-rotated", gameId: context.gameId, roomId: context.roomId, inviteId: input.inviteId, expiresAt: input.inviteExpiresAt });
   }
 
   private async relay(client: JoinedClient, input: Record<string, unknown>): Promise<void> {
