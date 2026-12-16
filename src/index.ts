@@ -180,3 +180,6 @@ export type { RoomInvite, CreateRoomInviteOptions, ParseRoomInviteOptions } from
 
 export { createSignalingWebRTCTransportAdapter } from "./platform/SignalingWebRTCTransportAdapter";
 export type { SignalingWebRTCTransportAdapterOptions, SignalingWebRTCTransportAdapter } from "./platform/SignalingWebRTCTransportAdapter";
+
+export { RoomManager, ManagedRoom } from "./network/RoomManager";
+export type { RoomManagerEvents, ManagedRoomEvents, ManagedRoomOptions, JoinRoomOptions } from "./network/RoomManager";

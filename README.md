@@ -99,6 +99,7 @@ db.close();
 
 The wrapper loads the game/room-scoped snapshot before exposing the CRDT API and stores later local or remote merges in the supplied database. Use IndexedDB for persistence across reloads; the memory adapter is only process-local. Call `flush()` before suspending or leaving the page when the latest write must be confirmed. Persistence is local to this browser and is not a trusted backup or server authority.
 ### Rooms
+- High-level `RoomManager` for multiple local room lifecycles, with create/join/leave, peer attach/remove, player presence and optional lobby composition. See [RoomManager documentation](./docs/ROOM-MANAGER.md).
 - Host-side `Room` container for already-negotiated peers.
 - Attach and remove peers, send direct messages and broadcast messages.
 - Peer cleanup and room lifecycle handling.
