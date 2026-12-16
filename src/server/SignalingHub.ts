@@ -307,7 +307,7 @@ export class SignalingHub {
       || room.roomSecretHash !== metadata.roomSecretHash
       || room.inviteId !== metadata.inviteId
       || room.oneTime !== metadata.oneTime || room.inviteRevoked
-      || (room.oneTime && room.inviteConsumed))) {
+      || (room.oneTime && room.inviteConsumed && context.playerId !== room.hostPlayerId))) {
       this.reject(client, "Room invite is invalid, revoked, expired or already used.", 1008); return;
     }
     if (!this.options.cluster && room && room.clients.size >= this.maxPlayersPerRoom) {
@@ -356,7 +356,8 @@ export class SignalingHub {
       inviteRevoked: false,
       hostPlayerId: context.playerId
     };
-    if (!this.options.cluster && !isNewRoom && room.inviteOnly && room.oneTime) room.inviteConsumed = true;
+    if (!this.options.cluster && !isNewRoom && room.inviteOnly && room.oneTime
+      && context.playerId !== room.hostPlayerId) room.inviteConsumed = true;
     this.rooms.set(key, room);
     client.context = context;
     room.clients.set(context.playerId, client);
