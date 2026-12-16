@@ -91,8 +91,8 @@ export class ReconnectManager {
     this.currentStatus = initialPeer.connectionState === "connected" && initialPeer.isReady
       ? "connected"
       : "idle";
-    this.subscribe(initialPeer);
     this.registerSelfHealing(initialPeer);
+    this.subscribe(initialPeer);
 
     if (initialPeer.connectionState === "failed" || initialPeer.connectionState === "disconnected") {
       this.scheduleReconnect();
