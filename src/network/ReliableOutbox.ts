@@ -80,12 +80,16 @@ export class ReliableOutbox {
     this.entries = database.collection<ReliableOutboxEntry>(this.collectionName);
     this.selfHealingRepairId = `outbox-flush:${options.gameId}:${options.roomId}`;
     if (options.selfHealing?.enabled) {
-      this.unregisterSelfHealingRepair = options.selfHealing.registerRepair(this.selfHealingRepairId, async () => {
+      this.unregisterSelfHealingRepair = options.selfHealing.registerRepair(this.selfHealingRepairId, async ({ data }) => {
         if (this.closed) return false;
+        const failedEntryId = typeof data === "object" && data !== null
+          && "entryId" in data && typeof data.entryId === "string" ? data.entryId : undefined;
         if (await this.count() === 0) return true;
         if (!this.peer?.isReady) return false;
         const sent = await this.flush();
-        return sent > 0 || this.inFlight.size > 0;
+        if (sent > 0) return true;
+        if (failedEntryId !== undefined && [...this.inFlight.values()].includes(failedEntryId)) return true;
+        return (await this.count()) === 0;
       }, "guarded", { maxAttempts: 1 });
     }
   }
@@ -147,11 +151,13 @@ export class ReliableOutbox {
       void this.handleAcknowledgement(messageId).catch(this.reportStorageError);
     });
     this.unsubscribeFailed = peer.on("messagedeliveryfailed", ({ messageId }) => {
+      const entryId = this.inFlight.get(messageId);
       this.inFlight.delete(messageId);
-      if (peer.isReady && this.options.selfHealing?.enabled) {
+      if (peer.isReady && entryId !== undefined && this.options.selfHealing?.enabled) {
         void this.options.selfHealing.report({
           id: this.selfHealingRepairId,
-          reason: "A reliable outbox message exhausted its transport delivery attempts."
+          reason: "A reliable outbox message exhausted its transport delivery attempts.",
+          data: { entryId }
         }).catch(() => undefined);
       }
     });
