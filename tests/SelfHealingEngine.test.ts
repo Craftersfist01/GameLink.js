@@ -96,6 +96,8 @@ describe("SelfHealingEngine", () => {
     const engine = new SelfHealingEngine();
     engine.registerRepair("same", () => undefined);
     expect(() => engine.registerRepair("same", () => undefined)).toThrow("already registered");
+    expect(() => engine.registerRepair("invalid-limit", () => undefined, "safe", { maxAttempts: 0 }))
+      .toThrow("positive safe integer");
     engine.close();
   });
 });
