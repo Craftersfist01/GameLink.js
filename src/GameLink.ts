@@ -88,7 +88,7 @@ export class GameLink {
       : undefined;
     this.capabilities = this.platformAdapter?.capabilities ?? detectCapabilities(options.capabilityOverrides);
     this.selfHealing = new SelfHealingEngine(
-      options.selfHealing === false ? { enabled: false } : options.selfHealing ?? {}
+      options.selfHealing === false ? { enabled: false } : options.selfHealing === true ? {} : options.selfHealing ?? {}
     );
     for (const module of options.moduleDefinitions ?? []) this.modules.register(module);
     this.modules.enable(options.enabledModules ?? []);
