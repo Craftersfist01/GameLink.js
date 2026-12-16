@@ -90,6 +90,7 @@ describe("RoomSession", () => {
       JSON.parse(new TextDecoder().decode(item.data)) as { payload: unknown }
     );
     expect(sent.map(item => item.payload)).toEqual([
+      { name: "Host", ready: false },
       { name: "New Host", ready: false },
       { name: "New Host", ready: true }
     ]);
