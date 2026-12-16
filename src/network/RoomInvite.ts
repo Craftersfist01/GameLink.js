@@ -79,6 +79,9 @@ export function createRoomInvite(options: CreateRoomInviteOptions): RoomInvite {
   if (!Number.isSafeInteger(ttlMs) || ttlMs <= 0 || ttlMs > MAX_ROOM_INVITE_TTL_MS) {
     throw new RangeError("ttlMs must be between 1 ms and 7 days.");
   }
+  if (options.oneTime !== undefined && typeof options.oneTime !== "boolean") {
+    throw new TypeError("oneTime must be a boolean.");
+  }
   const expiresAt = now + ttlMs;
   assertTimestamp(expiresAt, "expiresAt");
   return {
