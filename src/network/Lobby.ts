@@ -326,7 +326,7 @@ export class Lobby {
     return snapshot;
   }
 
-  private makeSnapshot(players = this.session.getPlayers()): LobbySnapshot {
+  private makeSnapshot(players: readonly PlayerPresence[] = this.session.getPlayers()): LobbySnapshot {
     return cloneJson({
       hostPlayerId: this.hostPlayerId,
       revision: this.revision,
