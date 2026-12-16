@@ -162,3 +162,7 @@ export {
   parseRoomInviteUrl
 } from "./network/RoomInvite";
 export type { RoomInvite, CreateRoomInviteOptions, ParseRoomInviteOptions } from "./network/RoomInvite";
+
+
+export { createSignalingWebRTCTransportAdapter } from "./platform/SignalingWebRTCTransportAdapter";
+export type { SignalingWebRTCTransportAdapterOptions, SignalingWebRTCTransportAdapter } from "./platform/SignalingWebRTCTransportAdapter";
