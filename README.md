@@ -26,6 +26,7 @@ GameLink.js provides a consistent foundation for local persistence, browser-game
 - Bounded retransmissions, pending-ACK queue limits and delivery-failure events.
 - Persistent reliable outbox with replay after a new peer connection is established.
 - Reconnect manager with bounded exponential backoff and application-provided signaling.
+- Event-driven self-healing integrations for reconnect recovery, guarded outbox replay and CRDT snapshot resynchronization.
 - Peer-to-peer shared key/value state with an operation log, snapshots and deterministic conflict resolution.
 - Versioned and size-limited message envelopes.
 - Game and room scope validation.
@@ -49,6 +50,7 @@ const mesh = new MeshCrdtSync(room, {
   authorizePeer: id => trustedPlayerIds.has(id),
   authorizeOrigin: (origin, relay) => trustedPlayerIds.has(origin) && trustedPlayerIds.has(relay),
   requireSignatures: true,
+  selfHealing: game.selfHealing,
   signPayload: async payload => signWithPrivateKey(payload),
   verifyPayload: async (origin, payload, signature) => verifyWithTrustedKey(origin, payload, signature)
 });
@@ -389,7 +391,8 @@ import { ReliableOutbox } from "@gamelink-js/core";
 
 const outbox = new ReliableOutbox(game.db, {
   gameId: "my-game",
-  roomId: "room-1"
+  roomId: "room-1",
+  selfHealing: game.selfHealing
 });
 
 // Persists before sending. It remains queued if no peer is currently ready.
@@ -403,7 +406,7 @@ await outbox.attach(peer);
 outbox.close();
 ```
 
-The outbox uses IndexedDB when the GameLink database uses its default browser adapter. Defaults are 1000 queued entries, 64 KiB per entry and 64 messages in flight. Configure `maxEntries`, `maxEntryBytes` and `maxInFlight` to tune these bounds. On reconnect, create a new `PeerConnection` and attach it to the same outbox. Replay is at-least-once: a peer may have processed a message before its ACK was lost. Make message handlers idempotent when duplicates would be harmful. The outbox does not itself create signaling or reconnect peers; pair it with `ReconnectManager` and provide an application-specific signaling callback.
+The outbox uses IndexedDB when the GameLink database uses its default browser adapter. Defaults are 1000 queued entries, 64 KiB per entry and 64 messages in flight. Configure `maxEntries`, `maxEntryBytes` and `maxInFlight` to tune these bounds. On reconnect, create a new `PeerConnection` and attach it to the same outbox. Replay is at-least-once: a peer may have processed a message before its ACK was lost. Make message handlers idempotent when duplicates would be harmful. Self-healing outbox replay is guarded and runs only with `mode: "auto"`; see [the self-healing guide](docs/SELF-HEALING.md). The outbox does not itself create signaling or reconnect peers; pair it with `ReconnectManager` and provide an application-specific signaling callback.
 
 The SDK returns signaling strings; the application supplies the QR encoder or signaling transport. ICE gathering is non-trickle, so large SDP strings may not fit in a QR code.
 
@@ -415,6 +418,7 @@ import { ReconnectManager } from "@gamelink-js/core";
 
 const reconnect = new ReconnectManager(peer, {
   outbox,
+  selfHealing: game.selfHealing,
   maxAttempts: 5,
   initialDelayMs: 500,
   maxDelayMs: 15000,
@@ -432,7 +436,7 @@ reconnect.on("reconnectfailed", ({ attempt, error }) => console.error(attempt, e
 reconnect.close();
 ```
 
-The manager retries after `disconnected` or `failed` states using bounded exponential backoff (defaults: 5 attempts, 500 ms initial delay, 15 seconds maximum delay and 20% jitter). It cancels a pending retry if the original peer recovers. The callback must perform the actual offer/answer exchange and return a ready peer with the same game, room and local player IDs. A `closed` peer is treated as an intentional terminal state. This is a reconnect controller, not a hosted signaling service.
+The manager retries after `disconnected` or `failed` states using bounded exponential backoff (defaults: 5 attempts, 500 ms initial delay, 15 seconds maximum delay and 20% jitter). When `selfHealing` is supplied, exhaustion can trigger one additional bounded recovery cycle per outage; the allowance resets after a successful connection. It cancels a pending retry if the original peer recovers. The callback must perform the actual offer/answer exchange and return a ready peer with the same game, room and local player IDs. A `closed` peer is treated as an intentional terminal state. This is a reconnect controller, not a hosted signaling service.
 
 ## Shared state synchronization
 
