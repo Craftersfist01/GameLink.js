@@ -53,7 +53,7 @@ export function createSignalingWebRTCTransportAdapter(
   const knownPeers = new Set<string>();
   const peers = new Map<string, PeerConnection>();
   const buffered = new Map<string, NegotiationSignal>();
-  const waiters = new Map<string, (signal: NegotiationSignal) => void>();
+  const waiters = new Map<string, { resolve: (signal: NegotiationSignal) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>();
   let joined: Awaited<ReturnType<SignalingClient["connect"]>> | undefined;
   let closed = false;
 
@@ -63,7 +63,8 @@ export function createSignalingWebRTCTransportAdapter(
     const waiter = waiters.get(key);
     if (waiter) {
       waiters.delete(key);
-      waiter(signal);
+      clearTimeout(waiter.timer);
+      waiter.resolve(signal);
       return;
     }
     if (!buffered.has(key) && buffered.size >= MAX_BUFFERED_SIGNALS) {
@@ -81,6 +82,15 @@ export function createSignalingWebRTCTransportAdapter(
       peers.delete(playerId);
       buffered.delete(keyOf("offer", playerId));
       buffered.delete(keyOf("answer", playerId));
+      for (const type of ["offer", "answer"] as const) {
+        const key = keyOf(type, playerId);
+        const waiter = waiters.get(key);
+        if (waiter) {
+          waiters.delete(key);
+          clearTimeout(waiter.timer);
+          waiter.reject(new Error(`Peer "${playerId}" left during signaling negotiation.`));
+        }
+      }
     }),
     signaling.on("offer", event => receive({ type: "offer", ...event })),
     signaling.on("answer", event => receive({ type: "answer", ...event }))
@@ -99,10 +109,7 @@ export function createSignalingWebRTCTransportAdapter(
         waiters.delete(key);
         reject(new Error(`Timed out waiting for remote ${type} from "${playerId}".`));
       }, negotiationTimeoutMs);
-      waiters.set(key, signal => {
-        clearTimeout(timer);
-        resolve(signal);
-      });
+      waiters.set(key, { resolve, reject, timer });
     });
   };
 
@@ -167,6 +174,10 @@ export function createSignalingWebRTCTransportAdapter(
       for (const peer of peers.values()) peer.close();
       peers.clear();
       buffered.clear();
+      for (const waiter of waiters.values()) {
+        clearTimeout(waiter.timer);
+        waiter.reject(new Error("Signaling transport adapter has been closed."));
+      }
       waiters.clear();
     }
   };
