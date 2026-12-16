@@ -25,6 +25,10 @@ describe("RoomInvite", () => {
     expect(parseRoomInvite(serializeRoomInvite(invite), { now: 2_000 })).toEqual(invite);
   });
 
+  it("rejects non-boolean one-time configuration", () => {
+    expect(() => createRoomInvite({ gameId: "game", roomId: "room", signalingUrl: "wss://backend.example/ws", oneTime: "yes" as unknown as boolean, randomBytes })).toThrow("oneTime must be a boolean");
+  });
+
   it("supports one-time invite metadata", () => {
     const invite = createRoomInvite({ gameId: "game", roomId: "room", signalingUrl: "wss://backend.example/ws", oneTime: true, randomBytes });
     expect(invite.oneTime).toBe(true);
