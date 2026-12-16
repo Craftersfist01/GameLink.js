@@ -44,6 +44,21 @@ describe("SignalingHub invite lifecycle", () => {
     expect(secondGuest.closed).toBe(true);
     await hub.close();
   });
+  it("allows the authenticated host to reconnect after a guest consumes a one-time invite", async () => {
+    const hub = new SignalingHub({ authenticate: token => ({ playerId: token }) });
+    const host = new FakeSocket();
+    const guest = new FakeSocket();
+    const hostReconnect = new FakeSocket();
+    hub.attach(host); hub.attach(guest);
+    join(host, "host", secretA, inviteA, true); await flush();
+    join(guest, "guest", secretA, inviteA, true); await flush();
+    expect(guest.last()?.type).toBe("joined");
+    host.close();
+    hub.attach(hostReconnect);
+    join(hostReconnect, "host", secretA, inviteA, true); await flush();
+    expect(hostReconnect.last()?.type).toBe("joined");
+    await hub.close();
+  });
   it("revokes an invite and lets the host rotate to a replacement", async () => {
     const hub = new SignalingHub({ authenticate: token => ({ playerId: token }) });
     const host = new FakeSocket(); const oldGuest = new FakeSocket(); const newGuest = new FakeSocket();
