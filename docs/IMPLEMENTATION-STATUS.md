@@ -111,3 +111,11 @@ CI is configured to exercise PostgreSQL 16 and Redis 7. A successful CI run is r
 - Room keys are unique per game/room pair; leaving or closing a transport removes the managed room and its listeners.
 - The manager starts no server. Signaling and peer authentication remain adapter/application responsibilities.
 - Invite revocation and one-time consumption, a hosted join page, expanded lobby moderation/lock controls, and secure host migration remain open; the high-level facade does not claim to implement them.
+
+
+### Invite lifecycle
+
+- Room invite format version 2 adds a unique 128-bit invite ID and optional one-time consumption.
+- SignalingClient exposes host-side revoke and rotation commands; SignalingHub validates the authenticated host and rejects revoked, rotated, expired or consumed invitations.
+- The Redis cluster adapter stores host identity and invite metadata and atomically enforces one-time consumption, revoke and rotation across instances.
+- Without Redis, invite state is process-local and is lost on restart. Custom cluster adapters must implement the extended invite metadata and management methods.
