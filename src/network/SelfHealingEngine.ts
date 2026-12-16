@@ -57,6 +57,7 @@ export class SelfHealingEngine {
   private readonly repairs = new Map<string, RepairRegistration>();
   private readonly inFlight = new Map<string, Promise<boolean>>();
   private readonly lastAttemptAt = new Map<string, number>();
+  private readonly pendingDelays = new Set<() => void>();
   private readonly options: Required<SelfHealingOptions>;
   private closed = false;
 
@@ -153,6 +154,8 @@ export class SelfHealingEngine {
     this.closed = true;
     this.repairs.clear();
     this.lastAttemptAt.clear();
+    for (const cancel of this.pendingDelays) cancel();
+    this.pendingDelays.clear();
     this.events.removeAllListeners();
   }
 
@@ -175,10 +178,23 @@ export class SelfHealingEngine {
           this.options.initialDelayMs * 2 ** (attempt - 1),
           this.options.maxDelayMs
         );
-        if (delay > 0) await new Promise<void>(resolve => setTimeout(resolve, delay));
+        if (delay > 0) await this.wait(delay);
       }
     }
     return false;
+  }
+
+  private wait(delayMs: number): Promise<void> {
+    return new Promise(resolve => {
+      let timer: ReturnType<typeof setTimeout>;
+      const finish = (): void => {
+        clearTimeout(timer);
+        this.pendingDelays.delete(finish);
+        resolve();
+      };
+      this.pendingDelays.add(finish);
+      timer = setTimeout(finish, delayMs);
+    });
   }
 
   private rememberAttempt(id: string): void {
