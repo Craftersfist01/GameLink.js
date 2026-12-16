@@ -60,7 +60,8 @@ if metadataExists then
     local inviteRevoked = redis.call('HGET', KEYS[2], 'inviteRevoked') or '0'
     local inviteConsumed = redis.call('HGET', KEYS[2], 'inviteConsumed') or '0'
     local storedHostPlayerId = redis.call('HGET', KEYS[2], 'hostPlayerId') or ''
-    if storedInviteId ~= inviteId or storedOneTime ~= oneTime or inviteRevoked == '1' then return { -7 } end
+    if storedInviteId ~= inviteId or storedOneTime ~= oneTime then return { -7 } end
+    if inviteRevoked == '1' and player ~= storedHostPlayerId then return { -7 } end
     if storedOneTime == '1' and inviteConsumed == '1' and player ~= storedHostPlayerId then return { -6 } end
   end
 elseif inviteOnly == '1' and inviteExpiresAt <= nowMs then
