@@ -111,3 +111,10 @@ CI is configured to exercise PostgreSQL 16 and Redis 7. A successful CI run is r
 - Room keys are unique per game/room pair; leaving or closing a transport removes the managed room and its listeners.
 - The manager starts no server. Signaling and peer authentication remain adapter/application responsibilities.
 - Invite revocation and one-time consumption, a hosted join page, expanded lobby moderation/lock controls, and secure host migration remain open; the high-level facade does not claim to implement them.
+
+
+### Player and lobby controls
+
+- Added bounded player profile metadata and role labels to room presence, including host-distributed role assignment.
+- Added lobby lock state, spectator policy, per-team capacity, host kick and cancellable bounded countdown.
+- These P2P roles/snapshots remain coordination metadata, not cryptographic authorization. Lock is advisory unless enforced by the admission backend; kick is connection removal, not a persistent ban.

@@ -598,3 +598,5 @@ The QR pairing demo uses the shared `PairingInvite` format: versioned offer/answ
 
 
 Automatic peer reconnect is optional on `TransportRoom` and delegates replacement negotiation to the configured transport adapter. It is disabled by default; applications must opt in and resynchronize game state after a replacement connection.
+
+Room sessions now expose bounded player profiles (`setProfile`), readiness and descriptive roles (`host`, `player`, `spectator`, `moderator`). The lobby adds host-controlled lock state, team-size limits, spectator policy, kick and a cancellable start countdown. Roles and lobby snapshots are peer-distributed metadata: they are not cryptographic authorization or a trusted competitive authority. Applications must enforce permissions against authenticated identities on a trusted backend when needed.

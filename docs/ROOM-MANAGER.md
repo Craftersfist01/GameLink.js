@@ -52,3 +52,10 @@ The manager supports multiple rooms with the same game ID as long as their room 
 This API does not create a signaling server, discover peers, authenticate player identities, reserve capacity, or guarantee a successful WebRTC path. The supplied `PlatformTransportAdapter` owns peer connection/signaling. A host ID is an expected peer identifier, not cryptographic proof. Applications must authenticate peers before connecting them and must not treat a P2P lobby host as trusted authority for competitive game results.
 
 The room manager is local lifecycle orchestration. Invite revocation/one-time consumption, a hosted join page, and secure host migration are separate capabilities and are not provided by this API.
+
+
+## Player profiles, roles and lobby controls
+
+`room.session.setProfile({ avatar: "blue", level: 4 })` distributes a small JSON profile (up to 32 primitive fields and 4 KiB). `setName`, `setReady`, and `setLocalRole` update the local presence. The configured host can call `room.session.assignRole(playerId, "spectator" | "moderator" | "player")` and that assignment is distributed to connected peers. Roles are descriptive application metadata; never use them alone to authorize valuable actions because P2P identity and role frames require an authenticated trust layer.
+
+The host can call `room.lobby.setLocked(true)` to publish the admission state, `kickPlayer(playerId)` to remove a connected peer, and `startCountdown(5000)` / `cancelCountdown()` to manage a bounded start countdown. `maxPlayersPerTeam` and `allowSpectators` configure team and spectator policy. Lock state is advisory to clients and must be enforced by the admission/signaling layer if it must prevent new connections. Kick closes the current peer connection; it is not a permanent ban.

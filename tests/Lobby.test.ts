@@ -95,6 +95,22 @@ describe("Lobby", () => {
     lobby.close(); session.close(); room.close();
   });
 
+  it("locks the lobby, enforces team capacity and supports host kick", async () => {
+    const { room, session, lobby } = setup();
+    await room.connectPeer("guest");
+    lobby.setLocked(true);
+    expect(lobby.snapshot.locked).toBe(true);
+    lobby.createTeam("red", "Red");
+    const limited = new Lobby({ session, maxPlayersPerTeam: 1 });
+    limited.createTeam("blue", "Blue");
+    limited.assignPlayer("guest", "blue");
+    expect(() => limited.assignPlayer("host", "blue")).toThrow("player limit");
+    expect(lobby.kickPlayer("guest")).toBe(true);
+    expect(session.getPlayer("guest")).toBeUndefined();
+    expect(() => lobby.kickPlayer("host")).toThrow("cannot kick itself");
+    limited.close(); lobby.close(); session.close(); room.close();
+  });
+
   it("rejects a snapshot from a non-host peer", async () => {
     const { room, session, lobby, connections } = setup();
     await room.connectPeer("guest");
@@ -104,7 +120,7 @@ describe("Lobby", () => {
       protocol: "gamelink", protocolVersion: 1, gameId: "game", roomId: "room",
       messageId: "guest:9", senderId: "guest", sequence: 9, sentAt: 1,
       type: "gamelink:lobby:snapshot", delivery: "reliable",
-      payload: { hostPlayerId: "host", revision: 99, phase: "running", config: {}, teams: [], players: [] }
+      payload: { hostPlayerId: "host", revision: 99, phase: "running", locked: false, allowSpectators: true, config: {}, teams: [], players: [] }
     });
     expect(errors).toHaveBeenCalledWith(expect.objectContaining({ playerId: "guest" }));
     expect(lobby.snapshot.phase).toBe("waiting");

@@ -49,6 +49,7 @@ export class ManagedRoom {
     this.session = new RoomSession({
       room: this.transport,
       localPlayerId: options.localPlayerId,
+      hostPlayerId,
       ...(options.localPlayerName === undefined ? {} : { localPlayerName: options.localPlayerName })
     });
     this.transport.on("close", () => this.finishClose());
