@@ -68,14 +68,10 @@ describe("Lobby", () => {
     lobby.close(); session.close(); room.close();
   });
 
-  it("supports host-controlled start, pause, resume and reset", async () => {
+  it("supports host-controlled start, pause, resume and reset", () => {
     const { room, session, lobby } = setup();
-    await room.connectPeer("guest");
-    session.setReady(true);
-    const remote = room.options.transport;
-    expect(remote).toBeTruthy();
-    // Use a single-player minimum to exercise phase transitions deterministically.
     const solo = new Lobby({ session, minPlayersToStart: 1 });
+    session.setReady(true);
     expect(solo.start().phase).toBe("running");
     expect(solo.pause().phase).toBe("paused");
     expect(solo.resume().phase).toBe("running");
@@ -89,6 +85,7 @@ describe("Lobby", () => {
       gameId: "game", roomId: "room", localPlayerId: "guest",
       transport: { connect: async (_options: PlatformTransportOptions) => new FakeConnection() }
     });
+    await guestRoom.connectPeer("host");
     const guestSession = new RoomSession({ room: guestRoom, localPlayerId: "guest" });
     const guestLobby = new Lobby({ session: guestSession, hostPlayerId: "host" });
     expect(() => guestLobby.updateConfig({ x: 1 })).toThrow("Only the configured lobby host");
