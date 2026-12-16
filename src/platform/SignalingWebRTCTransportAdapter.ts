@@ -26,8 +26,8 @@ type NegotiationSignal = {
   type: "offer" | "answer";
   fromPlayerId: string;
   signal: string;
-  receivedAt: number;
 };
+type BufferedNegotiationSignal = NegotiationSignal & { receivedAt: number };
 
 const MAX_BUFFERED_SIGNALS = 64;
 const BUFFERED_SIGNAL_TTL_MS = 30_000;
@@ -54,7 +54,7 @@ export function createSignalingWebRTCTransportAdapter(
   const createPeer = options.createPeer ?? (peerOptions => new PeerConnection(peerOptions));
   const knownPeers = new Set<string>();
   const peers = new Map<string, PeerConnection>();
-  const buffered = new Map<string, NegotiationSignal>();
+  const buffered = new Map<string, BufferedNegotiationSignal>();
   const waiters = new Map<string, { resolve: (signal: NegotiationSignal) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>();
   let joined: Awaited<ReturnType<SignalingClient["connect"]>> | undefined;
   let closed = false;
