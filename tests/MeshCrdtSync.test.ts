@@ -242,7 +242,8 @@ describe("MeshCrdtSync", () => {
     a.connect(b);
 
     await vi.waitFor(() => expect(target.counter("score").value).toBe(3));
-    expect(a.sent).toHaveLength(1);
+    // One initial send fails; the bounded self-healing snapshot retry succeeds.
+    expect(a.sent).toHaveLength(2);
     source.close();
     target.close();
     engine.close();
