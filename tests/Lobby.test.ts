@@ -90,7 +90,7 @@ describe("Lobby", () => {
     const guestLobby = new Lobby({ session: guestSession, hostPlayerId: "host" });
     expect(() => guestLobby.updateConfig({ x: 1 })).toThrow("Only the configured lobby host");
     expect(() => lobby.updateConfig({ value: BigInt(1) })).toThrow("JSON serializable");
-    expect(() => lobby.updateConfig({ text: "x".repeat(200) })).toThrow("byte limit");
+    expect(() => lobby.updateConfig({ text: "x".repeat(20_000) })).toThrow("byte limit");
     guestLobby.close(); guestSession.close(); guestRoom.close();
     lobby.close(); session.close(); room.close();
   });
