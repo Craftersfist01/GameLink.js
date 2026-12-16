@@ -412,9 +412,16 @@ export class SignalingHub {
       || (input.inviteExpiresAt as number) > Date.now() + MAX_ROOM_INVITE_TTL_MS) {
       this.reject(client, "Replacement invite is invalid or expired."); return;
     }
+    let replacementSecretHash: string;
+    try { replacementSecretHash = await hashRoomSecret(input.secret); }
+    catch (error) {
+      this.report(error, client);
+      this.reject(client, "Secure room invite rotation is unavailable.", 1011);
+      return;
+    }
     const metadata: SignalingRoomMetadata = {
       discoverable: room.discoverable, ...(room.name ? { name: room.name } : {}), inviteOnly: true,
-      roomSecretHash: await hashRoomSecret(input.secret), inviteExpiresAt: input.inviteExpiresAt as number,
+      roomSecretHash: replacementSecretHash, inviteExpiresAt: input.inviteExpiresAt as number,
       inviteId: input.inviteId, oneTime: input.inviteOneTime
     };
     if (this.options.cluster) {
@@ -424,7 +431,7 @@ export class SignalingHub {
     } else if (room.hostPlayerId !== context.playerId) {
       this.reject(client, "Only the room host may rotate its invite.", 1008); return;
     }
-    room.roomSecretHash = await hashRoomSecret(input.secret);
+    room.roomSecretHash = replacementSecretHash;
     room.inviteExpiresAt = input.inviteExpiresAt as number;
     room.inviteId = input.inviteId as string;
     room.oneTime = metadata.oneTime ?? false;
