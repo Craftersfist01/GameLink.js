@@ -135,11 +135,7 @@ export async function createRedisSignalingCluster(url, { serverId = randomUUID()
       await publisher.set(serverKey, "1", { EX: 60 });
       for (const [key, room] of joinedRooms) {
         await publisher.expire(key, 120);
-        if (room.metadataExpiresAt !== undefined) {
-          await publisher.pExpireAt(room.metadataKey, room.metadataExpiresAt);
-        } else {
-          await publisher.expire(room.metadataKey, 120);
-        }
+        if (room.metadataExpiresAt === undefined) await publisher.expire(room.metadataKey, 120);
       }
     }).catch(error => logger.error?.("[GameLink Redis heartbeat]", error));
   }, 20_000);
@@ -181,7 +177,7 @@ export async function createRedisSignalingCluster(url, { serverId = randomUUID()
     async rotateInvite(context, metadata) {
       if (closed) throw new Error("Redis signaling cluster is closed.");
       const result = await publisher.eval(
-        "if redis.call('HGET', KEYS[1], 'hostPlayerId') ~= ARGV[1] then return 0 end redis.call('HSET', KEYS[1], 'inviteId', ARGV[2], 'roomSecretHash', ARGV[3], 'inviteExpiresAt', ARGV[4], 'oneTime', ARGV[5], 'inviteConsumed', '0', 'inviteRevoked', '0') return 1",
+        "if redis.call('HGET', KEYS[1], 'hostPlayerId') ~= ARGV[1] then return 0 end redis.call('HSET', KEYS[1], 'inviteId', ARGV[2], 'roomSecretHash', ARGV[3], 'inviteExpiresAt', ARGV[4], 'oneTime', ARGV[5], 'inviteConsumed', '0', 'inviteRevoked', '0') redis.call('PEXPIREAT', KEYS[1], tonumber(ARGV[4])) return 1",
         { keys: [roomMetadataKey(context.gameId, context.roomId)], arguments: [context.playerId, metadata.inviteId ?? "", metadata.roomSecretHash ?? "", String(metadata.inviteExpiresAt ?? 0), metadata.oneTime ? "1" : "0"] }
       );
       return Number(result) === 1;
