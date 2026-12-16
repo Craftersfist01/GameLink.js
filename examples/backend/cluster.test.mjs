@@ -90,7 +90,10 @@ test("Redis cluster atomically consumes one-time room invites across instances",
   guest.receive(frame("join", { gameId: "invite-cluster-test", roomId: suffix, token: "guest", ...invite }));
   await waitFor(() => Boolean(guest.latest("joined")));
   host.close();
-  await waitFor(async () => !(await clusters[0].isMember({ gameId: "invite-cluster-test", roomId: suffix, playerId: "host" }, "host")));
+  guest.close();
+  const context = { gameId: "invite-cluster-test", roomId: suffix };
+  await waitFor(async () => !(await clusters[0].isMember(context, "host"))
+    && !(await clusters[1].isMember(context, "guest")));
   const hostReconnect = new FakeSocket();
   hubs[0].attach(hostReconnect);
   hostReconnect.receive(frame("join", { gameId: "invite-cluster-test", roomId: suffix, token: "host", ...invite }));
