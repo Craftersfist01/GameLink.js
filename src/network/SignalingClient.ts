@@ -61,9 +61,11 @@ export class SignalingClient {
   private socket: SignalingClientSocket | undefined;
   private connectPromise?: Promise<SignalingJoinResult>;
   private joined: SignalingJoinResult | undefined;
+  private activeInviteId: string | undefined;
   private closed = false;
 
   constructor(private readonly options: SignalingClientOptions) {
+    this.activeInviteId = options.inviteId;
     const url = new URL(options.url);
     if (url.protocol !== "wss:" && url.protocol !== "ws:") {
       throw new TypeError("SignalingClient requires a ws:// or wss:// URL.");
@@ -233,7 +235,7 @@ export class SignalingClient {
 
   revokeInvite(): void {
     this.assertJoined();
-    this.sendRaw({ type: "invite-revoke", inviteId: this.options.inviteId });
+    this.sendRaw({ type: "invite-revoke", inviteId: this.activeInviteId });
   }
 
   rotateInvite(invite: { gameId: string; roomId: string; secret: string; inviteId: string; expiresAt: number; oneTime: boolean }): void {
@@ -246,6 +248,7 @@ export class SignalingClient {
     }
     this.sendRaw({ type: "invite-rotate", secret: invite.secret, inviteId: invite.inviteId,
       inviteExpiresAt: invite.expiresAt, inviteOneTime: invite.oneTime });
+    this.activeInviteId = invite.inviteId;
   }
 
   sendOffer(targetPlayerId: string, signalText: string): void {
