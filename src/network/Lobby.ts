@@ -14,6 +14,8 @@ export interface LobbySnapshot {
   readonly hostPlayerId: string;
   readonly revision: number;
   readonly phase: LobbyPhase;
+  readonly locked: boolean;
+  readonly allowSpectators: boolean;
   readonly config: Readonly<Record<string, unknown>>;
   readonly teams: readonly LobbyTeam[];
   readonly players: readonly PlayerPresence[];
@@ -25,6 +27,8 @@ export interface LobbyOptions {
   readonly minPlayersToStart?: number;
   readonly maxConfigBytes?: number;
   readonly maxTeams?: number;
+  readonly maxPlayersPerTeam?: number;
+  readonly allowSpectators?: boolean;
 }
 
 export interface LobbyEvents {
@@ -33,6 +37,9 @@ export interface LobbyEvents {
   pause: { snapshot: LobbySnapshot };
   resume: { snapshot: LobbySnapshot };
   reset: { snapshot: LobbySnapshot };
+  lock: { locked: boolean };
+  countdown: { remainingMs: number };
+  countdowncancel: undefined;
   hostleft: { hostPlayerId: string };
   error: { playerId: string; error: Error };
   close: undefined;
@@ -67,6 +74,8 @@ function isSnapshot(value: unknown): value is LobbySnapshot {
     || typeof value.hostPlayerId !== "string"
     || !Number.isSafeInteger(value.revision) || (value.revision as number) < 0
     || !["waiting", "running", "paused"].includes(String(value.phase))
+    || typeof value.locked !== "boolean"
+    || typeof value.allowSpectators !== "boolean"
     || !isRecord(value.config)
     || !Array.isArray(value.teams)
     || !Array.isArray(value.players)) return false;
@@ -105,12 +114,17 @@ export class Lobby {
   readonly minPlayersToStart: number;
   readonly maxConfigBytes: number;
   readonly maxTeams: number;
+  readonly maxPlayersPerTeam: number;
+  readonly allowSpectators: boolean;
   private readonly session: RoomSession;
   private readonly room: TransportRoom;
   private readonly disposers: Array<() => void> = [];
   private config: Record<string, unknown> = {};
   private teams = new Map<string, { id: string; name: string; playerIds: string[] }>();
   private phase: LobbyPhase = "waiting";
+  private locked = false;
+  private countdownTimer: ReturnType<typeof setTimeout> | undefined;
+  private countdownEndsAt = 0;
   private revision = 0;
   private closed = false;
 
@@ -127,10 +141,13 @@ export class Lobby {
     this.minPlayersToStart = options.minPlayersToStart ?? 2;
     this.maxConfigBytes = options.maxConfigBytes ?? DEFAULT_MAX_CONFIG_BYTES;
     this.maxTeams = options.maxTeams ?? 16;
+    this.maxPlayersPerTeam = options.maxPlayersPerTeam ?? 8;
+    this.allowSpectators = options.allowSpectators ?? true;
     for (const [name, value] of Object.entries({
       minPlayersToStart: this.minPlayersToStart,
       maxConfigBytes: this.maxConfigBytes,
-      maxTeams: this.maxTeams
+      maxTeams: this.maxTeams,
+      maxPlayersPerTeam: this.maxPlayersPerTeam
     })) {
       if (!Number.isSafeInteger(value) || value <= 0) throw new RangeError(`${name} must be a positive safe integer.`);
     }
@@ -172,6 +189,54 @@ export class Lobby {
 
   get snapshot(): LobbySnapshot {
     return this.makeSnapshot();
+  }
+
+  get isLocked(): boolean { return this.locked; }
+
+  setLocked(locked: boolean): void {
+    this.assertHost();
+    if (typeof locked !== "boolean") throw new TypeError("locked must be a boolean.");
+    if (this.locked === locked) return;
+    this.locked = locked;
+    this.publish();
+    this.events.emit("lock", { locked });
+  }
+
+  kickPlayer(playerId: string): boolean {
+    this.assertHost();
+    if (playerId === this.session.local.playerId) throw new Error("The host cannot kick itself.");
+    if (!this.session.getPlayer(playerId)) return false;
+    for (const team of this.teams.values()) team.playerIds = team.playerIds.filter(id => id !== playerId);
+    return this.room.removePeer(playerId);
+  }
+
+  startCountdown(durationMs: number): void {
+    this.assertHost();
+    this.assertWaiting();
+    if (!Number.isSafeInteger(durationMs) || durationMs < 1_000 || durationMs > 60_000) {
+      throw new RangeError("Countdown duration must be between 1000 and 60000 ms.");
+    }
+    this.cancelCountdown();
+    this.countdownEndsAt = Date.now() + durationMs;
+    const tick = (): void => {
+      if (this.closed || !this.countdownTimer) return;
+      const remainingMs = Math.max(0, this.countdownEndsAt - Date.now());
+      this.events.emit("countdown", { remainingMs });
+      if (remainingMs <= 0) {
+        this.countdownTimer = undefined;
+        try { this.start(); } catch (error) { this.events.emit("error", { playerId: this.session.local.playerId, error: asError(error) }); }
+        return;
+      }
+      this.countdownTimer = setTimeout(tick, Math.min(250, remainingMs));
+    };
+    this.countdownTimer = setTimeout(tick, 0);
+  }
+
+  cancelCountdown(): void {
+    if (this.countdownTimer !== undefined) clearTimeout(this.countdownTimer);
+    this.countdownTimer = undefined;
+    this.countdownEndsAt = 0;
+    this.events.emit("countdowncancel", undefined);
   }
 
   updateConfig(config: Record<string, unknown>): void {
@@ -223,7 +288,10 @@ export class Lobby {
     this.assertHost();
     this.assertWaiting();
     if (!this.session.getPlayer(playerId)) throw new Error(`Player "${playerId}" is not in this room.`);
+    const player = this.session.getPlayer(playerId);
+    if (player.role === "spectator" && !this.allowSpectators) throw new Error("Spectators are disabled for this lobby.");
     const target = this.requireTeam(teamId);
+    if (target.playerIds.length >= this.maxPlayersPerTeam) throw new Error("Team has reached its player limit.");
     for (const team of this.teams.values()) team.playerIds = team.playerIds.filter(id => id !== playerId);
     target.playerIds.push(playerId);
     target.playerIds.sort();
@@ -241,6 +309,7 @@ export class Lobby {
     if (unready.length > 0) {
       throw new Error("All players must be connected and ready before the game can start.");
     }
+    this.cancelCountdown();
     this.phase = "running";
     const snapshot = this.publish();
     this.events.emit("start", { snapshot });
@@ -281,6 +350,8 @@ export class Lobby {
   close(): void {
     if (this.closed) return;
     this.closed = true;
+    if (this.countdownTimer !== undefined) clearTimeout(this.countdownTimer);
+    this.countdownTimer = undefined;
     for (const dispose of this.disposers.splice(0)) dispose();
     this.teams.clear();
     this.events.emit("close", undefined);
@@ -308,6 +379,7 @@ export class Lobby {
       this.config = config;
       this.teams = teams;
       this.phase = input.phase;
+      this.locked = input.locked;
       this.revision = input.revision;
       this.events.emit("change", { snapshot: this.makeSnapshot(input.players) });
     } catch (cause) {
@@ -331,6 +403,8 @@ export class Lobby {
       hostPlayerId: this.hostPlayerId,
       revision: this.revision,
       phase: this.phase,
+      locked: this.locked,
+      allowSpectators: this.allowSpectators,
       config: this.config,
       teams: [...this.teams.values()].map(team => this.cloneTeam(team)),
       players
