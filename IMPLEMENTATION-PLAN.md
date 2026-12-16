@@ -842,3 +842,13 @@ GameLink.js erfüllt das Ziel eines universellen Multiplayer- und Game-Backend-S
 - [x] Retain room membership during retries; emit reconnecting/reconnected/failed events.
 - [x] Cancel pending retries when a peer is removed or the room closes.
 - [ ] Application-level state/snapshot resynchronization after transport replacement.
+
+
+### Player presence lifecycle (16.12.2026)
+
+- [x] Add an optional RoomSession layer over an existing TransportRoom; it starts no server and owns no signaling.
+- [x] Track remote join/leave and connection/reconnection status independently of WebRTC.
+- [x] Exchange bounded display-name and ready-state presence using reliable room messages.
+- [x] Expose player snapshots and local presence update events.
+- [x] Keep player identity, authentication, admission and authority application-owned.
+- [ ] Add host/guest roles, team assignment, lobby configuration and start/pause transitions in a separate Lobby layer.
