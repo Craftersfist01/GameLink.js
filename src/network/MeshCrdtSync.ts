@@ -534,7 +534,8 @@ export class MeshCrdtSync {
     } catch (error) {
       if (this.sendFailureCount < Number.MAX_SAFE_INTEGER) this.sendFailureCount += 1;
       this.emitError(peerId, error);
-      if (this.options.selfHealing?.enabled) {
+      if (this.options.selfHealing?.enabled
+        && !(error instanceof TypeError) && !(error instanceof RangeError)) {
         void this.options.selfHealing.report({
           id: this.selfHealingRepairId,
           reason: "A CRDT frame could not be sent to an attached peer.",
