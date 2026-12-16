@@ -1,16 +1,20 @@
 import { describe, expect, it, vi } from "vitest";
 import { RoomManager } from "../src/network/RoomManager";
-import type { PlatformTransportAdapter, PlatformTransportConnection } from "../src/core/PlatformAdapter";
+import type { PlatformTransportAdapter, PlatformTransportConnection, PlatformTransportMessage } from "../src/core/PlatformAdapter";
 
 function createTransport(): PlatformTransportAdapter {
   const connections = new Map<string, {
     state: PlatformTransportConnection["state"];
-    message: ((value: { data: Uint8Array; delivery: "reliable" | "unreliable"; senderId: string }) => void) | undefined;
-    stateListener: ((state: PlatformTransportConnection["state"]) => void) | undefined;
+    message?: (value: PlatformTransportMessage) => void;
+    stateListener?: (state: PlatformTransportConnection["state"]) => void;
   }>();
   return {
     connect: async ({ peerId }) => {
-      const entry = { state: "open" as const, message: undefined, stateListener: undefined };
+      const entry: {
+        state: PlatformTransportConnection["state"];
+        message?: (value: PlatformTransportMessage) => void;
+        stateListener?: (state: PlatformTransportConnection["state"]) => void;
+      } = { state: "open" };
       connections.set(peerId, entry);
       return {
         get state() { return entry.state; },
