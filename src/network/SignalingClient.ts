@@ -48,6 +48,8 @@ export interface SignalingClientEvents {
   answer: { fromPlayerId: string; signal: string };
   ice: { fromPlayerId: string; candidate: Record<string, unknown> };
   error: Error;
+  "invite-revoked": { inviteId: string };
+  "invite-rotated": { inviteId: string; expiresAt: number };
   close: { code: number; reason: string; wasClean: boolean };
 }
 
@@ -248,7 +250,6 @@ export class SignalingClient {
     }
     this.sendRaw({ type: "invite-rotate", secret: invite.secret, inviteId: invite.inviteId,
       inviteExpiresAt: invite.expiresAt, inviteOneTime: invite.oneTime });
-    this.activeInviteId = invite.inviteId;
   }
 
   sendOffer(targetPlayerId: string, signalText: string): void {
@@ -340,6 +341,23 @@ export class SignalingClient {
     }
     if (message.gameId !== this.options.gameId || message.roomId !== this.options.roomId) {
       throw new Error("Signaling server message belongs to a different game or room.");
+    }
+    if (message.type === "invite-revoked") {
+      if (typeof message.inviteId !== "string" || message.inviteId !== this.activeInviteId) {
+        throw new TypeError("Invalid invite revocation acknowledgement.");
+      }
+      this.activeInviteId = undefined;
+      this.events.emit("invite-revoked", { inviteId: message.inviteId });
+      return undefined;
+    }
+    if (message.type === "invite-rotated") {
+      if (typeof message.inviteId !== "string" || !/^[a-f0-9]{32}$/.test(message.inviteId)
+        || !Number.isSafeInteger(message.expiresAt) || (message.expiresAt as number) <= Date.now()) {
+        throw new TypeError("Invalid invite rotation acknowledgement.");
+      }
+      this.activeInviteId = message.inviteId;
+      this.events.emit("invite-rotated", { inviteId: message.inviteId, expiresAt: message.expiresAt as number });
+      return undefined;
     }
     if (message.type === "joined") {
       if (typeof message.playerId !== "string" || !message.playerId.trim() || !Array.isArray(message.peers)
