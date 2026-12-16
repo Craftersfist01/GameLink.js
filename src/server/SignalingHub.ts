@@ -29,7 +29,9 @@ export interface SignalingRoomMetadata {
 }
 export type SignalingClusterDelivery =
   | { kind: "relay"; context: SignalingJoinContext; targetPlayerId: string; payload: Record<string, unknown> }
-  | { kind: "presence"; event: "peer-joined" | "peer-left"; context: SignalingJoinContext };
+  | { kind: "presence"; event: "peer-joined" | "peer-left"; context: SignalingJoinContext }
+  | { kind: "snapshot"; gameId: string; roomId: string; snapshot: unknown }
+  | { kind: "key-manifest"; playerId: string; envelope: unknown };
 /**
  * Optional cross-process room directory and signaling router.
  * Implementations must atomically enforce room capacity, player uniqueness and all supplied admission metadata (invite mode, secret hash and expiry).
@@ -466,7 +468,7 @@ export class SignalingHub {
   }
 
   private handleClusterDelivery(delivery: SignalingClusterDelivery): void {
-    if (this.closed) return;
+    if (this.closed || (delivery.kind !== "relay" && delivery.kind !== "presence")) return;
     const room = this.rooms.get(roomKey(delivery.context.gameId, delivery.context.roomId));
     if (!room) return;
     if (delivery.kind === "presence") {
