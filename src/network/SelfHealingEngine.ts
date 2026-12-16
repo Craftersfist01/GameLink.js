@@ -39,9 +39,15 @@ export interface SelfHealingEvents {
   unresolved: SelfHealingIncident;
 }
 
+export interface SelfHealingRepairOptions {
+  /** Override the engine-wide retry limit for this repair. */
+  maxAttempts?: number;
+}
+
 interface RepairRegistration {
   handler: SelfHealingRepair;
   risk: SelfHealingRisk;
+  maxAttempts?: number;
 }
 
 function normalizeError(value: unknown): Error {
@@ -102,13 +108,25 @@ export class SelfHealingEngine {
     return this.inFlight.size;
   }
 
-  registerRepair(id: string, handler: SelfHealingRepair, risk: SelfHealingRisk = "safe"): () => void {
+  registerRepair(
+    id: string,
+    handler: SelfHealingRepair,
+    risk: SelfHealingRisk = "safe",
+    options: SelfHealingRepairOptions = {}
+  ): () => void {
     if (this.closed) throw new Error("SelfHealingEngine is closed.");
     if (!id.trim()) throw new TypeError("Repair id must not be empty.");
     if (typeof handler !== "function") throw new TypeError("Repair handler must be a function.");
     if (risk !== "safe" && risk !== "guarded") throw new TypeError("Repair risk must be safe or guarded.");
+    if (options.maxAttempts !== undefined
+      && (!Number.isSafeInteger(options.maxAttempts) || options.maxAttempts < 1)) {
+      throw new RangeError("Repair maxAttempts must be a positive safe integer.");
+    }
     if (this.repairs.has(id)) throw new Error(`A repair named "${id}" is already registered.`);
-    const registration = { handler, risk };
+    const registration: RepairRegistration = {
+      handler, risk,
+      ...(options.maxAttempts === undefined ? {} : { maxAttempts: options.maxAttempts })
+    };
     this.repairs.set(id, registration);
     return () => {
       if (this.repairs.get(id) === registration) this.repairs.delete(id);
@@ -160,7 +178,8 @@ export class SelfHealingEngine {
   }
 
   private async execute(incident: SelfHealingIncident, registration: RepairRegistration): Promise<boolean> {
-    for (let attempt = 1; attempt <= this.options.maxAttempts; attempt += 1) {
+    const maxAttempts = registration.maxAttempts ?? this.options.maxAttempts;
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
       if (this.closed) return false;
       const context: SelfHealingRepairContext = { ...incident, attempt };
       this.events.emit("repairstart", context);
@@ -173,7 +192,7 @@ export class SelfHealingEngine {
       } catch (cause) {
         const error = normalizeError(cause);
         this.events.emit("repairfailed", { ...context, error });
-        if (attempt >= this.options.maxAttempts || this.closed) break;
+        if (attempt >= maxAttempts || this.closed) break;
         const delay = Math.min(
           this.options.initialDelayMs * 2 ** (attempt - 1),
           this.options.maxDelayMs
