@@ -103,3 +103,11 @@ CI is configured to exercise PostgreSQL 16 and Redis 7. A successful CI run is r
 - Only the configured host may publish lobby mutations; all players control their own ready flag through RoomSession.
 - Start requires the configured minimum player count and all current players connected and ready.
 - This is coordination, not trusted game authority. Authentication remains application-owned; host migration is not implemented.
+
+## High-level room lifecycle API
+
+- `RoomManager` now owns multiple local rooms and exposes create/join/lookup/list/leave/destroy operations.
+- `ManagedRoom` composes `TransportRoom` and `RoomSession`, exposes peer connect/remove, and creates the existing host-coordinated `Lobby` once the configured host is present.
+- Room keys are unique per game/room pair; leaving or closing a transport removes the managed room and its listeners.
+- The manager starts no server. Signaling and peer authentication remain adapter/application responsibilities.
+- Invite revocation and one-time consumption, a hosted join page, expanded lobby moderation/lock controls, and secure host migration remain open; the high-level facade does not claim to implement them.
