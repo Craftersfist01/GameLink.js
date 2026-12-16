@@ -216,6 +216,12 @@ export class SignalingHub {
   private async joinSerial(client: JoinedClient, input: Record<string, unknown>): Promise<void> {
     if (this.closed || !this.clients.has(client)) return;
     if (client.context.playerId) { this.reject(client, "Socket has already joined a room."); return; }
+    for (const [storedKey, storedRoom] of this.rooms) {
+      if (storedRoom.clients.size === 0 && storedRoom.inviteOnly
+        && (storedRoom.inviteExpiresAt === undefined || storedRoom.inviteExpiresAt <= Date.now())) {
+        this.rooms.delete(storedKey);
+      }
+    }
     if (!isId(input.gameId) || !isId(input.roomId) || typeof input.token !== "string" || input.token.length === 0) {
       this.reject(client, "Join requires gameId, roomId and an authentication token."); return;
     }
@@ -496,7 +502,8 @@ export class SignalingHub {
     room.clients.delete(context.playerId);
     const left = { type: "peer-left", gameId: context.gameId, roomId: context.roomId, playerId: context.playerId };
     this.broadcast(room, client, left);
-    if (room.clients.size === 0) this.rooms.delete(key);
+    if (room.clients.size === 0 && (!room.inviteOnly
+      || room.inviteExpiresAt === undefined || room.inviteExpiresAt <= Date.now())) this.rooms.delete(key);
     if (this.options.cluster) {
       this.trackCluster(this.options.cluster.leave(context).catch(error => this.report(error, client)));
       this.trackCluster(this.options.cluster.publishPresence(context, "peer-left").catch(error => this.report(error, client)));
