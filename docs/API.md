@@ -716,18 +716,13 @@ room.close();
 
 ## QR/text pairing invites
 
-`createPairingInvite()`, `serializePairingInvite()` and `parsePairingInvite()` provide a shared, versioned format for exchanging WebRTC offer/answer signals through QR codes or copy/paste. `createPairingInviteUrl()` and `parsePairingInviteUrl()` add a shareable web-link wrapper for a dedicated join page.
+`createPairingInvite()`, `serializePairingInvite()` and `parsePairingInvite()` provide a shared, versioned format for exchanging WebRTC offer/answer signals through QR codes or copy/paste.
 
 ```ts
 import { createPairingInvite, serializePairingInvite, parsePairingInvite } from "@gamelink-js/core";
 
 const invite = createPairingInvite({ role: "offer", fromPlayerId: "host-player", signal: await peer.createOffer() });
 const qrPayload = serializePairingInvite(invite);
-const inviteUrl = createPairingInviteUrl(invite, "https://game.example/join");
-
-// On the join page, pass location.href:
-const linkedInvite = parsePairingInviteUrl(location.href);
-if (!linkedInvite || linkedInvite.role !== "offer") throw new Error("No valid room invite");
 
 // On the joining device:
 const received = parsePairingInvite(qrPayload);
@@ -737,7 +732,7 @@ const response = createPairingInvite({ role: "answer", fromPlayerId: "guest-play
 const answerQrPayload = serializePairingInvite(response);
 ```
 
-Invites are versioned, size-limited, validate player IDs and signal roles, and expire after five minutes by default. Link payloads are placed in the URL fragment (`#gamelink-invite=...`), not the query string, so browsers do not send the SDP payload to the web server in HTTP requests or referrer headers. The link replaces any existing fragment, so use a dedicated join-page URL. The URL only transports the offer; the guest must still return an answer through a second link, QR code, copy/paste or a signaling service. Override the TTL with `ttlMs` when creating an invite; pass `now` to the parser for deterministic testing. The parser rejects expired invites before signaling is applied.
+Invites are versioned, size-limited, validate player IDs and signal roles, and expire after five minutes by default. Override the TTL with `ttlMs` when creating an invite; pass `now` to the parser for deterministic testing. The parser rejects expired invites before signaling is applied.
 
 **Security boundary:** an invite is only a transport for SDP/signaling data. It does not authenticate the sender, reserve a room, prevent a copied QR code from being reused before expiry, or bypass NAT/firewalls. Do not treat `fromPlayerId` as a verified identity. QR payloads should only be shared with the intended peer.
 
@@ -799,7 +794,8 @@ const rooms = await discoverRooms({
 
 `GET /api/games/:gameId/rooms` requires a valid bearer player token. It returns `rooms` with `gameId`, `roomId`, `playerCount`, `maxPlayers` and an optional `name`; `limit` is 1–50 (default 50). The first player to create a room determines whether it is discoverable and its display name. Later joiners cannot change that setting. Unlisted rooms are omitted. Discovery returns only currently live rooms and is backed by the local hub or the optional Redis directory across backend instances. The Redis directory removes stale members whose server lease has expired.
 
-This directory is not matchmaking, authorization to enter a room, or a reservation. The discoverable flag controls directory visibility only: an unlisted room is not access-controlled, and any authenticated player who knows its roomId can still attempt to join. Room-secret/invite-token admission is not implemented yet. The normal authenticated join still enforces room capacity and player uniqueness. Applications should treat the list as a changing snapshot and handle a room becoming full or disappearing between discovery and join. Without the optional signaling backend, no global discovery service is started; local QR/link pairing remains available.
+This directory is not matchmaking, authorization to enter a room, or a reservation. The discoverable flag controls directory visibility only: an unlisted room is not access-controlled, and any authenticated player who knows its roomId can still attempt to join. Invite-only admission is available through `createRoomInvite()` and `inviteOnly: true`; unlisted rooms without this option are not access-controlled. The normal authenticated join still enforces room capacity and player uniqueness. Applications should treat the list as a changing snapshot and handle a room becoming full or disappearing between discovery and join. Without the optional signaling backend, no global discovery service is started; local QR/link pairing remains available.
+
 
 ## Optional WebSocket signaling client
 
@@ -858,3 +854,49 @@ console.log(joined.playerId, joined.peers);
 ```
 
 The client also exposes `peer-left`, `answer`, `ice`, `error` and `close` events, plus `sendIceCandidate()`, `leave()` and `close()`. The current `PeerConnection` implementation gathers ICE candidates before returning an offer/answer (non-trickle mode), so separate ICE relay is only needed by applications implementing their own trickle-ICE flow. The backend remains optional: without it, applications can use QR/manual and copy/paste pairing with their own signaling exchange.
+
+
+## Invite-only room links
+
+Use `createRoomInvite()` to generate a 256-bit room secret and an expiring room invite. The secret is kept in the URL fragment and is not sent to the join-page web server in the HTTP request. The helper replaces any existing fragment, so use a dedicated join-page URL. The reference signaling backend stores only a SHA-256 hash of the secret and enforces the expiration during room admission.
+
+```ts
+import {
+  createRoomInvite, createRoomInviteUrl, parseRoomInviteUrl, SignalingClient
+} from "@gamelink-js/core";
+
+// Host: create the invite, join first, then share the URL.
+const invite = createRoomInvite({
+  gameId: "my-game",
+  roomId: crypto.randomUUID(),
+  signalingUrl: "wss://backend.example/signaling",
+  ttlMs: 60 * 60 * 1000
+});
+const host = new SignalingClient({
+  url: invite.signalingUrl,
+  gameId: invite.gameId,
+  roomId: invite.roomId,
+  token: hostPlayerToken,
+  inviteOnly: true,
+  roomSecret: invite.secret,
+  inviteExpiresAt: invite.expiresAt
+});
+await host.connect();
+const inviteUrl = createRoomInviteUrl(invite, "https://game.example/join");
+
+// Guest: parse location.href on the join page and use the same invite credential.
+const guestInvite = parseRoomInviteUrl(location.href);
+if (!guestInvite) throw new Error("Missing room invite");
+const guest = new SignalingClient({
+  url: guestInvite.signalingUrl,
+  gameId: guestInvite.gameId,
+  roomId: guestInvite.roomId,
+  token: guestPlayerToken,
+  inviteOnly: true,
+  roomSecret: guestInvite.secret,
+  inviteExpiresAt: guestInvite.expiresAt
+});
+await guest.connect();
+```
+
+Invite-only rooms cannot be publicly discoverable. Every join must present the matching secret and the exact expiry originally registered by the first joiner. The server checks expiry and compares the SHA-256 hash; the raw secret is never stored in the backend or Redis. Room invites are reusable until expiration, not one-time tokens. The application still supplies its own player authentication token. Unlisted rooms without `inviteOnly: true` remain unlisted only, not access-controlled.
