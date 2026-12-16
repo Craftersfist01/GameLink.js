@@ -305,7 +305,7 @@ test("invite-only rooms require the matching unexpired room secret", async t => 
   }));
   const changedExpiry = await changedExpiryResponse;
   assert.equal(changedExpiry.type, "error");
-  assert.match(changedExpiry.error, /invalid or expired/);
+  assert.match(changedExpiry.error, /invalid|expired|revoked/);
 
   const guest = new WebSocket(url, { origin });
   t.after(() => guest.close());
@@ -314,7 +314,7 @@ test("invite-only rooms require the matching unexpired room secret", async t => 
   guest.send(JSON.stringify({
     protocol: "gamelink-signaling", version: 1, type: "join",
     gameId: "invite-game", roomId: "invite-room", token: token("valid-invite-guest"),
-    inviteOnly: true, roomSecret: secret, inviteExpiresAt: expiresAt
+    inviteOnly: true, roomSecret: secret, inviteExpiresAt: expiresAt, inviteId: "1".repeat(32)
   }));
   assert.equal((await joined).type, "joined");
 });
@@ -372,7 +372,7 @@ test("Redis invite-only admission verifies the room secret across backend instan
   host.send(JSON.stringify({
     protocol: "gamelink-signaling", version: 1, type: "join",
     gameId, roomId, token: token("redis-invite-host"),
-    inviteOnly: true, roomSecret: secret, inviteExpiresAt: expiresAt
+    inviteOnly: true, roomSecret: secret, inviteExpiresAt: expiresAt, inviteId: "3".repeat(32)
   }));
   assert.equal((await hostJoined).type, "joined");
 
@@ -394,7 +394,7 @@ test("Redis invite-only admission verifies the room secret across backend instan
   guest.send(JSON.stringify({
     protocol: "gamelink-signaling", version: 1, type: "join",
     gameId, roomId, token: token("redis-valid-invite"),
-    inviteOnly: true, roomSecret: secret, inviteExpiresAt: expiresAt
+    inviteOnly: true, roomSecret: secret, inviteExpiresAt: expiresAt, inviteId: "3".repeat(32)
   }));
   assert.equal((await joined).type, "joined");
 });
