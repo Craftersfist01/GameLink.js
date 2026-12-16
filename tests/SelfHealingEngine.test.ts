@@ -45,6 +45,21 @@ describe("SelfHealingEngine", () => {
     engine.close();
   });
 
+
+  it("supports a per-repair retry limit lower than the engine default", async () => {
+    const repair = vi.fn().mockRejectedValue(new Error("temporary"));
+    const engine = new SelfHealingEngine({
+      maxAttempts: 4,
+      initialDelayMs: 0,
+      maxDelayMs: 0,
+      cooldownMs: 0
+    });
+    engine.registerRepair("single-cycle", repair, "safe", { maxAttempts: 1 });
+    expect(await engine.report({ id: "single-cycle" })).toBe(false);
+    expect(repair).toHaveBeenCalledTimes(1);
+    engine.close();
+  });
+
   it("does not run guarded repairs in safe mode", async () => {
     const repair = vi.fn();
     const manual = vi.fn();
