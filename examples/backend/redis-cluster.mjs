@@ -39,8 +39,12 @@ for i = 1, #members, 2 do
 end
 if #peers >= maxPlayers then return { -2 } end
 if redis.call('HLEN', room) == 0 then
-  redis.call('DEL', KEYS[2])
-  redis.call('SREM', KEYS[3], KEYS[2])
+  redis.call('DEL', room)
+  local storedInviteOnly = redis.call('HGET', KEYS[2], 'inviteOnly') or '0'
+  if storedInviteOnly ~= '1' then
+    redis.call('DEL', KEYS[2])
+    redis.call('SREM', KEYS[3], KEYS[2])
+  end
 end
 local metadataExists = redis.call('EXISTS', KEYS[2]) == 1
 if metadataExists then
@@ -76,7 +80,11 @@ if redis.call('EXISTS', KEYS[2]) == 0 then
     'hostPlayerId', player)
   if discoverable == '1' then redis.call('SADD', KEYS[3], KEYS[2]) end
 end
-redis.call('EXPIRE', KEYS[2], 120)
+if inviteOnly == '1' then
+  redis.call('PEXPIREAT', KEYS[2], inviteExpiresAt)
+else
+  redis.call('EXPIRE', KEYS[2], 120)
+end
 return peers
 `;
 const RATE_SCRIPT = `
@@ -127,7 +135,11 @@ export async function createRedisSignalingCluster(url, { serverId = randomUUID()
       await publisher.set(serverKey, "1", { EX: 60 });
       for (const [key, room] of joinedRooms) {
         await publisher.expire(key, 120);
-        await publisher.expire(room.metadataKey, 120);
+        if (room.metadataExpiresAt !== undefined) {
+          await publisher.pExpireAt(room.metadataKey, room.metadataExpiresAt);
+        } else {
+          await publisher.expire(room.metadataKey, 120);
+        }
       }
     }).catch(error => logger.error?.("[GameLink Redis heartbeat]", error));
   }, 20_000);
@@ -150,7 +162,10 @@ export async function createRedisSignalingCluster(url, { serverId = randomUUID()
       if (Array.isArray(result) && result[0] === -7) throw new Error("Room invite is invalid or revoked.");
       if (!Array.isArray(result)) throw new Error("Redis returned an invalid room admission result.");
       const key = roomKey(context.gameId, context.roomId);
-      const room = joinedRooms.get(key) ?? { members: new Set(), metadataKey: roomMetadataKey(context.gameId, context.roomId) };
+      const room = joinedRooms.get(key) ?? {
+        members: new Set(), metadataKey: roomMetadataKey(context.gameId, context.roomId),
+        ...(metadata.inviteOnly && metadata.inviteExpiresAt !== undefined ? { metadataExpiresAt: metadata.inviteExpiresAt } : {})
+      };
       room.members.add(context.playerId);
       joinedRooms.set(key, room);
       return result.map(String);
@@ -190,8 +205,12 @@ export async function createRedisSignalingCluster(url, { serverId = randomUUID()
       await publisher.eval(`
         redis.call('HDEL', KEYS[1], ARGV[1])
         if redis.call('HLEN', KEYS[1]) == 0 then
-          redis.call('DEL', KEYS[1], KEYS[2])
-          redis.call('SREM', KEYS[3], KEYS[2])
+          redis.call('DEL', KEYS[1])
+          local inviteOnly = redis.call('HGET', KEYS[2], 'inviteOnly') or '0'
+          if inviteOnly ~= '1' then
+            redis.call('DEL', KEYS[2])
+            redis.call('SREM', KEYS[3], KEYS[2])
+          end
         end
         return 1
       `, { keys: [key, metadataKey, indexKey], arguments: [context.playerId] });
