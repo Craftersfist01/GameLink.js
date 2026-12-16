@@ -40,7 +40,7 @@ Ein Status darf nur nach Codeprüfung und passenden Tests geändert werden. Doku
 | AuthoritativeRoom / AuthoritativeClient | [x] | Serialisierte Operationen, Autorisierungshook, Versionierung, Idempotenz und Persistenzadapter |
 | Deployment-Beispiele | [x] | Docker/Compose, Caddy-/TURN-Profil, Monitoring- und Backup-Skripte |
 | Produktive TLS-/TURN-Infrastruktur | [!] | Muss mit echten Domains, Zertifikaten, Secrets, Firewalls und Netzwerken betrieben und geprüft werden |
-| Vollständige Room Discovery / Lobby / Presence | [ ] | Noch nicht als vollständiger SDK-Workflow vorhanden |
+| Room Discovery / Lobby / Presence | [~] | Authentifizierte Discovery und Signaling-Presence vorhanden; vollständiger Lobby-/Player-Lifecycle und High-Level-Client bleiben offen |
 | Core Module Registry / Runtime Capabilities | [x] | Per-Instance-Registry, explizite Aktivierung, Dependency-Resolver, Capability-Gates, Rollback und Reverse-Cleanup implementiert; Packaging/Tree-Shaking und plattformübergreifende Adapter bleiben offen |
 | Native Engine-Adapter | [ ] | Godot, Unity und Unreal benötigen eigene Implementierungen |
 | Replay, Spectator, Turniere | [ ] | Geplante optionale Module |
@@ -324,7 +324,7 @@ Bereits vorhanden:
 
 Noch offen:
 - [ ] Einheitliches `PeerTransport`-Interface und WebRTC-Adapter.
-- [~] Manuelles QR/Copy-Paste und WebSocket-Referenzclient/-backend sind vorhanden; ein einheitliches austauschbares Signaling-Interface für beliebige externe Dienste bleibt offen.
+- [x] Manuelles QR/Copy-Paste und optionaler WebSocket-Signalingclient sind vorhanden; `createSignalingWebRTCTransportAdapter()` verbindet den authentifizierten Client mit dem WebRTC-Transportvertrag. Beliebige externe Signalinganbieter benötigen weiterhin eigene Adapter.
 - [ ] Trickle-ICE-/Signaling-Strategie für große SDP-/ICE-Daten festlegen.
 - [ ] Mehrere gleichzeitige Peers über eine stabile Network-Fassade verwalten.
 - [ ] Peer-Verbindungsqualität, RTT/Ping, Jitter, Paket-/Nachrichtenraten und Datenvolumen messen.
@@ -811,7 +811,7 @@ GameLink.js erfüllt das Ziel eines universellen Multiplayer- und Game-Backend-S
 - [x] Browser-/Worker-Adapter mit Clock, sicherer Zufallsquelle, WebCrypto und IndexedDB-Integration.
 - [x] WebRTC-Bridge: Eine von der Anwendung ausgehandelte `PeerConnection` kann als `PlatformTransportConnection` verwendet werden.
 - [x] Die Bridge bildet Reliable/Unreliable, Sender-ID, Byte-Payloads, Verbindungsstatus und Cleanup ab.
-- [ ] Peer-Erstellung und Signaling in einen vollständigen, weiterhin optionalen Room-/Transport-Lifecycle integrieren.
+- [x] Peer-Erstellung und Offer/Answer-Signaling über `createSignalingWebRTCTransportAdapter()` in den weiterhin optionalen Transport-Lifecycle integrieren; vollständige Player-/Lobby-Orchestrierung bleibt offen.
 - [ ] Node-Transportadapter und gemeinsame Adapter-Conformance-Suite ergänzen.
 - [ ] Plattformübergreifende Fehler-, Abbruch- und Backpressure-Verträge testen.
 
@@ -821,7 +821,7 @@ GameLink.js erfüllt das Ziel eines universellen Multiplayer- und Game-Backend-S
 - [x] `TransportRoom` connects peers through an injected `PlatformTransportAdapter`.
 - [x] Membership limits, duplicate prevention, join/ready/state/leave events and graceful cleanup.
 - [x] Room-scoped message framing, sender/delivery validation, direct send and partial-failure broadcast.
-- [~] Versioned QR/text offer-answer payloads exist; room discovery, invitation authentication/consumption and host migration remain open.
+- [x] Versionierte QR-/Text-Pairing-Payloads, Room-Invite-Links, authentifizierte Room Discovery, Invite-only Admission und optionaler WebSocket-Signalingtransport sind vorhanden; High-Level-Lobby, Invite-Widerruf/Rotation, Einmalverbrauch und Host-Migration bleiben offen.
 - [x] Opt-in reconnect policy integrated with room membership and peer replacement; application-level state resynchronization remains required.
 
 
@@ -832,7 +832,7 @@ GameLink.js erfüllt das Ziel eines universellen Multiplayer- und Game-Backend-S
 - [x] Payload size limits and five-minute default expiry.
 - [x] QR demo uses the shared parser/serializer instead of a private envelope.
 - [ ] Optional one-time invitation authentication/consumption must be backed by an explicit trusted service or a separately designed peer challenge; QR alone is not identity proof.
-- [ ] Full room discovery and automatic invite-link signaling remain open.
+- [x] Authentifizierte Room Discovery, Invite-only Admission und automatischer optionaler WebSocket-Signalingtransport sind vorhanden; eine fertige Join-Seite und High-Level-Lobby bleiben offen.
 
 
 ### TransportRoom reconnect (15.12.2026)
