@@ -235,13 +235,15 @@ export class RoomSession {
     this.events.emit("playerleave", { playerId });
   }
 
-  private updatePlayer(playerId: string, patch: Partial<Pick<PlayerPresence, "name" | "ready" | "connectionState">>): void {
+  private updatePlayer(playerId: string, patch: Partial<Pick<PlayerPresence, "name" | "ready" | "connectionState" | "role" | "profile">>): void {
     const current = this.players.get(playerId);
     if (!current) return;
     const next = Object.freeze({ ...current, ...patch });
     if (current.name === next.name
       && current.ready === next.ready
-      && current.connectionState === next.connectionState) return;
+      && current.connectionState === next.connectionState
+      && current.role === next.role
+      && JSON.stringify(current.profile) === JSON.stringify(next.profile)) return;
     this.players.set(playerId, next);
     this.events.emit("playerupdate", { player: { ...next }, previous: { ...current } });
   }
