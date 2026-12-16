@@ -267,8 +267,8 @@ export class SignalingHub {
         return;
       }
       inviteExpiresAt = input.inviteExpiresAt as number;
-      if (input.inviteId !== undefined && (typeof input.inviteId !== "string" || !/^[a-f0-9]{32}$/.test(input.inviteId))) {
-        this.reject(client, "inviteId must be a 128-bit hexadecimal identifier."); return;
+      if (typeof input.inviteId !== "string" || !/^[a-f0-9]{32}$/.test(input.inviteId)) {
+        this.reject(client, "Invite-only rooms require a 128-bit hexadecimal inviteId."); return;
       }
       if (input.inviteOneTime !== undefined && typeof input.inviteOneTime !== "boolean") {
         this.reject(client, "inviteOneTime must be a boolean."); return;
@@ -278,7 +278,7 @@ export class SignalingHub {
       if (oneTime && !inviteId) { this.reject(client, "One-time invites require inviteId."); return; }
     } else if (input.roomSecret !== undefined || input.inviteExpiresAt !== undefined
       || input.inviteId !== undefined || input.inviteOneTime !== undefined) {
-      this.reject(client, "roomSecret and inviteExpiresAt require inviteOnly: true.");
+      this.reject(client, "Invite credentials require inviteOnly: true.");
       return;
     }
     const metadata: SignalingRoomMetadata = {
