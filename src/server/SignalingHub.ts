@@ -417,9 +417,9 @@ export class SignalingHub {
     } else if (room.hostPlayerId !== context.playerId) {
       this.reject(client, "Only the room host may rotate its invite.", 1008); return;
     }
-    room.roomSecretHash = metadata.roomSecretHash;
-    room.inviteExpiresAt = metadata.inviteExpiresAt;
-    room.inviteId = metadata.inviteId;
+    room.roomSecretHash = await hashRoomSecret(input.secret);
+    room.inviteExpiresAt = input.inviteExpiresAt as number;
+    room.inviteId = input.inviteId as string;
     room.oneTime = metadata.oneTime ?? false;
     room.inviteConsumed = false;
     room.inviteRevoked = false;
