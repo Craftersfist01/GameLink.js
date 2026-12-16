@@ -90,10 +90,14 @@ describe("SignalingHub invite lifecycle", () => {
     expect(host.last()?.type).toBe("joined");
     host.receive({ type: "invite-revoke", inviteId: inviteA }); await waitForMessage(host, "invite-revoked");
     expect(host.last()?.type).toBe("invite-revoked");
+    host.close();
     join(oldGuest, "old-guest"); await waitForMessage(oldGuest, "error");
     expect(oldGuest.last()?.type).toBe("error");
-    host.receive({ type: "invite-rotate", secret: secretB, inviteId: inviteB, inviteExpiresAt: expiresAt(), inviteOneTime: false }); await waitForMessage(host, "invite-rotated");
-    expect(host.last()?.type).toBe("invite-rotated");
+    const hostReconnect = new FakeSocket();
+    hub.attach(hostReconnect);
+    join(hostReconnect, "host"); await waitForMessage(hostReconnect, "joined");
+    hostReconnect.receive({ type: "invite-rotate", secret: secretB, inviteId: inviteB, inviteExpiresAt: expiresAt(), inviteOneTime: false }); await waitForMessage(hostReconnect, "invite-rotated");
+    expect(hostReconnect.last()?.type).toBe("invite-rotated");
     join(newGuest, "new-guest", secretB, inviteB); await waitForMessage(newGuest, "joined");
     expect(newGuest.last()?.type).toBe("joined");
     await hub.close();
