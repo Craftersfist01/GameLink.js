@@ -90,6 +90,8 @@ export type {
   ScoreboardEvents
 } from "./services/GameServices";
 
+export { discoverRooms, RoomDiscoveryError } from "./network/RoomDiscovery";
+export type { DiscoverRoomsOptions, SignalingRoomSummary } from "./network/RoomDiscovery";
 export { SignalingHub } from "./server/SignalingHub";
 export type {
   SignalingHubOptions,
@@ -99,7 +101,8 @@ export type {
   SignalingSocket,
   SignalingJoinContext,
   SignalingClusterAdapter,
-  SignalingClusterDelivery
+  SignalingClusterDelivery,
+  SignalingRoomMetadata
 } from "./server/SignalingHub";
 export { AuthoritativeRoom } from "./server/AuthoritativeRoom";
 export { AuthoritativeClient, AuthoritativeClientError } from "./server/AuthoritativeClient";

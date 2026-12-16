@@ -263,6 +263,105 @@ test("signaling join uses the authenticated subject, not a client playerId", asy
   assert.equal(message.playerId, "verified-player");
 });
 
+
+test("authenticated room discovery lists only explicitly public live rooms", async t => {
+  const { app, url, httpUrl } = await start();
+  t.after(() => app.close());
+  const host = new WebSocket(url, { origin });
+  t.after(() => host.close());
+  await new Promise((resolve, reject) => { host.once("open", resolve); host.once("error", reject); });
+  const hostJoined = nextMessage(host);
+  host.send(JSON.stringify({
+    protocol: "gamelink-signaling", version: 1, type: "join",
+    gameId: "discovery-game", roomId: "public-room", token: token("discovery-host"),
+    discoverable: true, roomName: "Public Match"
+  }));
+  assert.equal((await hostJoined).type, "joined");
+
+  const endpoint = httpUrl + "/api/games/discovery-game/rooms";
+  const unauthorized = await fetch(endpoint);
+  assert.equal(unauthorized.status, 401);
+  const auth = { authorization: "Bearer " + token("browser-player") };
+  const initial = await fetch(endpoint, { headers: auth });
+  assert.equal(initial.status, 200);
+  assert.deepEqual((await initial.json()).rooms, [{
+    gameId: "discovery-game", roomId: "public-room",
+    playerCount: 1, maxPlayers: 8, name: "Public Match"
+  }]);
+
+  const privateSocket = new WebSocket(url, { origin });
+  t.after(() => privateSocket.close());
+  await new Promise((resolve, reject) => { privateSocket.once("open", resolve); privateSocket.once("error", reject); });
+  const privateJoined = nextMessage(privateSocket);
+  privateSocket.send(JSON.stringify({
+    protocol: "gamelink-signaling", version: 1, type: "join",
+    gameId: "discovery-game", roomId: "private-room", token: token("private-host")
+  }));
+  assert.equal((await privateJoined).type, "joined");
+  const afterPrivate = await fetch(endpoint, { headers: auth });
+  assert.equal((await afterPrivate.json()).rooms.length, 1);
+
+  const guest = new WebSocket(url, { origin });
+  t.after(() => guest.close());
+  await new Promise((resolve, reject) => { guest.once("open", resolve); guest.once("error", reject); });
+  const guestJoined = nextMessage(guest);
+  guest.send(JSON.stringify({
+    protocol: "gamelink-signaling", version: 1, type: "join",
+    gameId: "discovery-game", roomId: "public-room", token: token("discovery-guest")
+  }));
+  assert.equal((await guestJoined).type, "joined");
+  const updated = await fetch(endpoint + "?limit=10", { headers: auth });
+  assert.equal((await updated.json()).rooms[0].playerCount, 2);
+
+  const badLimit = await fetch(endpoint + "?limit=51", { headers: auth });
+  assert.equal(badLimit.status, 400);
+});
+
+
+test("Redis room discovery is shared across backend instances", {
+  skip: !process.env.TEST_REDIS_URL
+}, async t => {
+  const gameId = "redis-discovery-" + randomUUID();
+  const roomId = randomUUID();
+  const first = await start({ REDIS_URL: process.env.TEST_REDIS_URL });
+  const second = await start({ REDIS_URL: process.env.TEST_REDIS_URL });
+  t.after(async () => { await first.app.close(); await second.app.close(); });
+  const host = new WebSocket(first.url, { origin });
+  t.after(() => host.close());
+  await new Promise((resolve, reject) => { host.once("open", resolve); host.once("error", reject); });
+  const joined = nextMessage(host);
+  host.send(JSON.stringify({
+    protocol: "gamelink-signaling", version: 1, type: "join",
+    gameId, roomId, token: token("redis-discovery-host"),
+    discoverable: true, roomName: "Cluster Match"
+  }));
+  assert.equal((await joined).type, "joined");
+  const response = await fetch(second.httpUrl + "/api/games/" + gameId + "/rooms", {
+    headers: { authorization: "Bearer " + token("redis-discovery-browser") }
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual((await response.json()).rooms, [{
+    gameId, roomId, playerCount: 1, maxPlayers: 8, name: "Cluster Match"
+  }]);
+});
+
+test("signaling join validates discovery metadata", async t => {
+  const { app, url } = await start();
+  t.after(() => app.close());
+  const socket = new WebSocket(url, { origin });
+  t.after(() => socket.close());
+  await new Promise((resolve, reject) => { socket.once("open", resolve); socket.once("error", reject); });
+  const response = nextMessage(socket);
+  socket.send(JSON.stringify({
+    protocol: "gamelink-signaling", version: 1, type: "join",
+    gameId: "discovery-game", roomId: "bad-room", token: token("bad-metadata"),
+    discoverable: "yes"
+  }));
+  const message = await response;
+  assert.equal(message.type, "error");
+  assert.match(message.error, /discoverable/);
+});
+
 test("WebSocket upgrade rejects an unlisted origin", async t => {
   const { app, url } = await start();
   t.after(() => app.close());
