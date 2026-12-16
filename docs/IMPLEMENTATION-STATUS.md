@@ -87,3 +87,11 @@ CI is configured to exercise PostgreSQL 16 and Redis 7. A successful CI run is r
 - Offer initiation is deterministic by player ID; incoming offer/answer messages are buffered until the matching transport connection is requested.
 - Negotiation has a bounded timeout, pending signals are capped, peer departure rejects pending negotiations and adapter cleanup releases peer connections/listeners.
 - The application still owns player authentication, peer membership orchestration, lobby/game-state policy and snapshot resynchronization. This adapter does not create a backend or provide trickle ICE.
+
+
+## Player presence lifecycle
+
+- RoomSession layers on the existing TransportRoom and does not create a signaling service or background server.
+- Remote membership and reconnection events are reflected as player presence; names and ready state are exchanged over reliable room messages.
+- Presence is informational only. Player identity, admission, authorization and competitive authority remain application-owned.
+- Host/guest role policy, team assignment and lobby start/pause transitions are not part of this layer and remain open.

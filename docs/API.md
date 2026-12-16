@@ -951,3 +951,40 @@ await guest.connect();
 ```
 
 Invite-only rooms cannot be publicly discoverable. Every join must present the matching secret and the exact expiry originally registered by the first joiner. The server checks expiry and compares the SHA-256 hash; the raw secret is never stored in the backend or Redis. Room invites are reusable until expiration, not one-time tokens. The application still supplies its own player authentication token. Unlisted rooms without `inviteOnly: true` remain unlisted only, not access-controlled.
+
+
+## Player presence lifecycle
+
+RoomSession adds a transport-independent player/presence layer on top of an existing TransportRoom. It tracks remote joins, leaves, connection/reconnection state, display names and ready status. It does not create connections, discover peers or start a server.
+
+```ts
+import { RoomSession, TransportRoom } from "@gamelink-js/core";
+
+const room = new TransportRoom({
+  gameId: "my-game",
+  roomId: "room-1",
+  localPlayerId: playerId,
+  transport
+});
+const session = new RoomSession({
+  room,
+  localPlayerId: playerId,
+  localPlayerName: "Ada"
+});
+
+session.on("playerjoin", ({ player }) => console.log("Joined", player));
+session.on("playerupdate", ({ player }) => console.log("Presence", player));
+session.on("playerleave", ({ playerId }) => console.log("Left", playerId));
+
+session.setReady(true);
+session.setName("Ada Lovelace");
+console.log(session.getPlayers());
+
+// Release the presence layer separately from the transport room.
+session.close();
+room.close();
+```
+
+Presence frames are exchanged as reliable room messages. Names are limited to 64 characters. RoomSession emits playerjoin, playerupdate, playerleave, localplayerchange, error and close. getPlayers() returns snapshots; changing a returned object does not mutate session state. The local player is included in the returned list and in playerCount.
+
+Presence is descriptive, not an authentication or authority mechanism. The application must authenticate/admit peers before connecting them and must not trust remote ready flags, names or client-reported game outcomes for competitive decisions. RoomSession.close() removes only its own listeners and state; it does not close the underlying TransportRoom.

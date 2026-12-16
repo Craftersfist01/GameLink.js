@@ -127,6 +127,8 @@ export type { WebRTCTransportAdapterOptions, WebRTCTransportConnector } from "./
 
 export { TransportRoom } from "./network/TransportRoom";
 export type { TransportRoomOptions, TransportRoomEvents, TransportRoomBroadcastResult } from "./network/TransportRoom";
+export { RoomSession } from "./network/RoomSession";
+export type { RoomSessionOptions, RoomSessionEvents, PlayerPresence, PlayerConnectionState } from "./network/RoomSession";
 
 
 export {
