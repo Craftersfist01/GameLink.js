@@ -25,7 +25,14 @@ const inviteA = "1".repeat(32);
 const inviteB = "2".repeat(32);
 const inviteExpiry = Date.now() + 60_000;
 const expiresAt = () => inviteExpiry;
-const flush = () => new Promise(resolve => setTimeout(resolve, 0));
+const waitForMessage = async (socket: FakeSocket, type: string): Promise<void> => {
+  const deadline = Date.now() + 2_000;
+  while (Date.now() < deadline) {
+    if (socket.last()?.type === type) return;
+    await new Promise(resolve => setTimeout(resolve, 5));
+  }
+  throw new Error(`Timed out waiting for signaling message: ${type}`);
+};
 function join(socket: FakeSocket, playerId: string, secret = secretA, inviteId = inviteA, oneTime = false): void {
   socket.receive({ type: "join", gameId: "game", roomId: "room", token: playerId, inviteOnly: true,
     roomSecret: secret, inviteExpiresAt: expiresAt(), inviteId, inviteOneTime: oneTime });
@@ -35,11 +42,11 @@ describe("SignalingHub invite lifecycle", () => {
     const hub = new SignalingHub({ authenticate: token => ({ playerId: token }) });
     const host = new FakeSocket(); const guest = new FakeSocket(); const secondGuest = new FakeSocket();
     hub.attach(host); hub.attach(guest); hub.attach(secondGuest);
-    join(host, "host", secretA, inviteA, true); await flush();
+    join(host, "host", secretA, inviteA, true); await waitForMessage(host, "joined");
     expect(host.last()?.type).toBe("joined");
-    join(guest, "guest", secretA, inviteA, true); await flush();
+    join(guest, "guest", secretA, inviteA, true); await waitForMessage(guest, "joined");
     expect(guest.last()?.type).toBe("joined");
-    join(secondGuest, "second", secretA, inviteA, true); await flush();
+    join(secondGuest, "second", secretA, inviteA, true); await waitForMessage(secondGuest, "error");
     expect(secondGuest.last()?.type).toBe("error");
     expect(secondGuest.closed).toBe(true);
     await hub.close();
@@ -50,12 +57,12 @@ describe("SignalingHub invite lifecycle", () => {
     const guest = new FakeSocket();
     const secondGuest = new FakeSocket();
     hub.attach(host); hub.attach(guest); hub.attach(secondGuest);
-    join(host, "host", secretA, inviteA, true); await flush();
-    join(guest, "guest", secretA, inviteA, true); await flush();
+    join(host, "host", secretA, inviteA, true); await waitForMessage(host, "joined");
+    join(guest, "guest", secretA, inviteA, true); await waitForMessage(guest, "joined");
     expect(guest.last()?.type).toBe("joined");
     host.close();
     guest.close();
-    join(secondGuest, "second-guest", secretA, inviteA, true); await flush();
+    join(secondGuest, "second-guest", secretA, inviteA, true); await waitForMessage(secondGuest, "error");
     expect(secondGuest.last()?.type).toBe("error");
     expect(secondGuest.closed).toBe(true);
     await hub.close();
@@ -66,12 +73,12 @@ describe("SignalingHub invite lifecycle", () => {
     const guest = new FakeSocket();
     const hostReconnect = new FakeSocket();
     hub.attach(host); hub.attach(guest);
-    join(host, "host", secretA, inviteA, true); await flush();
-    join(guest, "guest", secretA, inviteA, true); await flush();
+    join(host, "host", secretA, inviteA, true); await waitForMessage(host, "joined");
+    join(guest, "guest", secretA, inviteA, true); await waitForMessage(guest, "joined");
     expect(guest.last()?.type).toBe("joined");
     host.close();
     hub.attach(hostReconnect);
-    join(hostReconnect, "host", secretA, inviteA, true); await flush();
+    join(hostReconnect, "host", secretA, inviteA, true); await waitForMessage(host, "joined");
     expect(hostReconnect.last()?.type).toBe("joined");
     await hub.close();
   });
@@ -79,15 +86,15 @@ describe("SignalingHub invite lifecycle", () => {
     const hub = new SignalingHub({ authenticate: token => ({ playerId: token }) });
     const host = new FakeSocket(); const oldGuest = new FakeSocket(); const newGuest = new FakeSocket();
     hub.attach(host); hub.attach(oldGuest); hub.attach(newGuest);
-    join(host, "host"); await flush();
+    join(host, "host"); await waitForMessage(host, "joined");
     expect(host.last()?.type).toBe("joined");
-    host.receive({ type: "invite-revoke", inviteId: inviteA }); await flush();
+    host.receive({ type: "invite-revoke", inviteId: inviteA }); await waitForMessage(host, "invite-revoked");
     expect(host.last()?.type).toBe("invite-revoked");
-    join(oldGuest, "old-guest"); await flush();
+    join(oldGuest, "old-guest"); await waitForMessage(oldGuest, "error");
     expect(oldGuest.last()?.type).toBe("error");
-    host.receive({ type: "invite-rotate", secret: secretB, inviteId: inviteB, inviteExpiresAt: expiresAt(), inviteOneTime: false }); await flush();
+    host.receive({ type: "invite-rotate", secret: secretB, inviteId: inviteB, inviteExpiresAt: expiresAt(), inviteOneTime: false }); await waitForMessage(host, "invite-rotated");
     expect(host.last()?.type).toBe("invite-rotated");
-    join(newGuest, "new-guest", secretB, inviteB); await flush();
+    join(newGuest, "new-guest", secretB, inviteB); await waitForMessage(newGuest, "joined");
     expect(newGuest.last()?.type).toBe("joined");
     await hub.close();
   });
@@ -95,13 +102,13 @@ describe("SignalingHub invite lifecycle", () => {
     const hub = new SignalingHub({ authenticate: token => ({ playerId: token }) });
     const host = new FakeSocket(); const guest = new FakeSocket(); const laterGuest = new FakeSocket();
     hub.attach(host); hub.attach(guest); hub.attach(laterGuest);
-    join(host, "host"); await flush();
-    join(guest, "guest"); await flush();
-    guest.receive({ type: "invite-revoke", inviteId: inviteA }); await flush();
+    join(host, "host"); await waitForMessage(host, "joined");
+    join(guest, "guest"); await waitForMessage(guest, "joined");
+    guest.receive({ type: "invite-revoke", inviteId: inviteA }); await waitForMessage(guest, "error");
     expect(guest.last()?.type).toBe("error");
-    guest.receive({ type: "invite-rotate", secret: secretB, inviteId: inviteB, inviteExpiresAt: expiresAt(), inviteOneTime: false }); await flush();
+    guest.receive({ type: "invite-rotate", secret: secretB, inviteId: inviteB, inviteExpiresAt: expiresAt(), inviteOneTime: false }); await waitForMessage(guest, "error");
     expect(guest.last()?.type).toBe("error");
-    join(laterGuest, "later"); await flush();
+    join(laterGuest, "later"); await waitForMessage(laterGuest, "joined");
     expect(laterGuest.last()?.type).toBe("joined");
     await hub.close();
   });
