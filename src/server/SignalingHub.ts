@@ -302,7 +302,7 @@ export class SignalingHub {
     if (room && room.inviteOnly !== metadata.inviteOnly) {
       this.reject(client, "Room invite mode does not match the room's admission policy.", 1008); return;
     }
-    if (room?.inviteOnly && (room.inviteExpiresAt === undefined || room.inviteExpiresAt <= Date.now()
+    if (!this.options.cluster && room?.inviteOnly && (room.inviteExpiresAt === undefined || room.inviteExpiresAt <= Date.now()
       || room.inviteExpiresAt !== metadata.inviteExpiresAt
       || room.roomSecretHash !== metadata.roomSecretHash
       || room.inviteId !== metadata.inviteId
@@ -351,12 +351,12 @@ export class SignalingHub {
       ...(metadata.roomSecretHash ? { roomSecretHash: metadata.roomSecretHash } : {}),
       ...(metadata.inviteExpiresAt !== undefined ? { inviteExpiresAt: metadata.inviteExpiresAt } : {}),
       ...(metadata.inviteId !== undefined ? { inviteId: metadata.inviteId } : {}),
-      oneTime: metadata.oneTime,
+      oneTime: metadata.oneTime ?? false,
       inviteConsumed: false,
       inviteRevoked: false,
       hostPlayerId: context.playerId
     };
-    if (!isNewRoom && room.inviteOnly && room.oneTime) room.inviteConsumed = true;
+    if (!this.options.cluster && !isNewRoom && room.inviteOnly && room.oneTime) room.inviteConsumed = true;
     this.rooms.set(key, room);
     client.context = context;
     room.clients.set(context.playerId, client);
@@ -377,20 +377,22 @@ export class SignalingHub {
     if (!context.playerId) { this.reject(client, "Join a room before managing its invite."); return; }
     const key = roomKey(context.gameId, context.roomId);
     const room = this.rooms.get(key);
-    if (!room || room.hostPlayerId !== context.playerId || !room.inviteOnly) {
+    if (!room || !room.inviteOnly || (!this.options.cluster && room.hostPlayerId !== context.playerId)) {
       this.reject(client, "Only the room host may manage its invite.", 1008); return;
     }
     if (input.type === "invite-revoke") {
       if (typeof input.inviteId !== "string" || input.inviteId !== room.inviteId) {
         this.reject(client, "Invite revocation does not match the active invite.", 1008); return;
       }
-      room.inviteRevoked = true;
       if (this.options.cluster?.revokeInvite) {
         const revoked = await this.options.cluster.revokeInvite(context, input.inviteId);
         if (!revoked) { this.reject(client, "Could not revoke the active invite.", 1011); return; }
       } else if (this.options.cluster) {
         this.reject(client, "The configured cluster adapter does not support invite revocation.", 1011); return;
+      } else if (room.hostPlayerId !== context.playerId) {
+        this.reject(client, "Only the room host may revoke its invite.", 1008); return;
       }
+      room.inviteRevoked = true;
       this.send(client, { type: "invite-revoked", inviteId: input.inviteId });
       return;
     }
@@ -411,6 +413,8 @@ export class SignalingHub {
       if (!this.options.cluster.rotateInvite || !await this.options.cluster.rotateInvite(context, metadata)) {
         this.reject(client, "The configured cluster adapter could not rotate the invite.", 1011); return;
       }
+    } else if (room.hostPlayerId !== context.playerId) {
+      this.reject(client, "Only the room host may rotate its invite.", 1008); return;
     }
     room.roomSecretHash = metadata.roomSecretHash;
     room.inviteExpiresAt = metadata.inviteExpiresAt;
