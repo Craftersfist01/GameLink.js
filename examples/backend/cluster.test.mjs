@@ -25,7 +25,7 @@ const frame = (type, extra = {}) => ({ protocol: "gamelink-signaling", version: 
 const waitFor = async predicate => {
   const end = Date.now() + 3000;
   while (Date.now() < end) {
-    if (predicate()) return;
+    if (await predicate()) return;
     await new Promise(resolve => setTimeout(resolve, 20));
   }
   throw new Error("Timed out waiting for clustered signaling event.");
@@ -89,6 +89,12 @@ test("Redis cluster atomically consumes one-time room invites across instances",
   await waitFor(() => Boolean(host.latest("joined")));
   guest.receive(frame("join", { gameId: "invite-cluster-test", roomId: suffix, token: "guest", ...invite }));
   await waitFor(() => Boolean(guest.latest("joined")));
+  host.close();
+  await waitFor(async () => !(await clusters[0].isMember({ gameId: "invite-cluster-test", roomId: suffix, playerId: "host" }, "host")));
+  const hostReconnect = new FakeSocket();
+  hubs[0].attach(hostReconnect);
+  hostReconnect.receive(frame("join", { gameId: "invite-cluster-test", roomId: suffix, token: "host", ...invite }));
+  await waitFor(() => Boolean(hostReconnect.latest("joined")));
   secondGuest.receive(frame("join", { gameId: "invite-cluster-test", roomId: suffix, token: "second", ...invite }));
   await waitFor(() => Boolean(secondGuest.latest("error")));
   assert.match(secondGuest.latest("error").error, /already been used|invalid|revoked/i);
