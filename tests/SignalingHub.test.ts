@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SignalingHub } from "../src/server/SignalingHub";
-import type { SignalingSocket } from "../src/server/SignalingHub";
+import type { SignalingClusterAdapter, SignalingClusterDelivery, SignalingSocket } from "../src/server/SignalingHub";
 
 class FakeSocket implements SignalingSocket {
   readonly sent: string[] = [];
@@ -38,6 +38,23 @@ function join(socket: FakeSocket, playerId: string, secret = secretA, inviteId =
     roomSecret: secret, inviteExpiresAt: expiresAt(), inviteId, inviteOneTime: oneTime });
 }
 describe("SignalingHub invite lifecycle", () => {
+  it("ignores cluster events owned by other backend services", async () => {
+    let deliver: ((event: SignalingClusterDelivery) => void) | undefined;
+    const cluster: SignalingClusterAdapter = {
+      serverId: "test-server",
+      join: async () => [],
+      leave: async () => {},
+      send: async () => false,
+      publishPresence: async () => {},
+      subscribe: listener => { deliver = listener; return () => { deliver = undefined; }; }
+    };
+    const hub = new SignalingHub({ authenticate: token => ({ playerId: token }), cluster });
+    expect(deliver).toBeTypeOf("function");
+    expect(() => deliver?.({ kind: "snapshot", gameId: "game", roomId: "room", snapshot: {} })).not.toThrow();
+    expect(() => deliver?.({ kind: "key-manifest", playerId: "player", envelope: {} })).not.toThrow();
+    await hub.close();
+  });
+
   it("allows exactly one guest to consume a one-time invite", async () => {
     const hub = new SignalingHub({ authenticate: token => ({ playerId: token }) });
     const host = new FakeSocket(); const guest = new FakeSocket(); const secondGuest = new FakeSocket();
