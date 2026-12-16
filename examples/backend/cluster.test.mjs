@@ -127,11 +127,18 @@ test("Redis cluster host can revoke and rotate invites from another signaling in
   await waitFor(() => Boolean(host.latest("joined")));
   host.receive(frame("invite-revoke", { inviteId: oldId }));
   await waitFor(() => Boolean(host.latest("invite-revoked")));
+  host.close();
+  await waitFor(async () => !(await clusterA.isMember({ gameId: "invite-rotate-test", roomId: suffix }, "host")));
   oldGuest.receive(frame("join", { gameId: "invite-rotate-test", roomId: suffix, token: "old-guest",
     inviteOnly: true, roomSecret: oldSecret, inviteExpiresAt: expiry, inviteId: oldId }));
   await waitFor(() => Boolean(oldGuest.latest("error")));
-  host.receive(frame("invite-rotate", { secret: newSecret, inviteId: newId, inviteExpiresAt: expiry, inviteOneTime: false }));
-  await waitFor(() => Boolean(host.latest("invite-rotated")));
+  const hostReconnect = new FakeSocket();
+  hubA.attach(hostReconnect);
+  hostReconnect.receive(frame("join", { gameId: "invite-rotate-test", roomId: suffix, token: "host",
+    inviteOnly: true, roomSecret: oldSecret, inviteExpiresAt: expiry, inviteId: oldId }));
+  await waitFor(() => Boolean(hostReconnect.latest("joined")));
+  hostReconnect.receive(frame("invite-rotate", { secret: newSecret, inviteId: newId, inviteExpiresAt: expiry, inviteOneTime: false }));
+  await waitFor(() => Boolean(hostReconnect.latest("invite-rotated")));
   newGuest.receive(frame("join", { gameId: "invite-rotate-test", roomId: suffix, token: "new-guest",
     inviteOnly: true, roomSecret: newSecret, inviteExpiresAt: expiry, inviteId: newId, inviteOneTime: false }));
   await waitFor(() => Boolean(newGuest.latest("joined")));
