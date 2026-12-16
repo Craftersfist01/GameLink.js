@@ -852,3 +852,14 @@ GameLink.js erfüllt das Ziel eines universellen Multiplayer- und Game-Backend-S
 - [x] Expose player snapshots and local presence update events.
 - [x] Keep player identity, authentication, admission and authority application-owned.
 - [ ] Add host/guest roles, team assignment, lobby configuration and start/pause transitions in a separate Lobby layer.
+
+
+### Host-coordinated Lobby (16.12.2026)
+
+- [x] Add an optional Lobby layer over RoomSession/TransportRoom; no server is required.
+- [x] Host-coordinated snapshots for lobby configuration, team rosters and waiting/running/paused phases.
+- [x] Host-only configuration/team/start/pause/resume/reset operations.
+- [x] Require minimum player count and connected/ready presence before start.
+- [x] Bound JSON configuration size and team count; validate incoming snapshots and monotonic revisions.
+- [ ] Add robust host migration/host-loss recovery and optional authenticated control-plane policies.
+- [ ] Add a browser join-page example and end-to-end multi-device lobby tests.
