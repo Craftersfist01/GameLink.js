@@ -21,6 +21,8 @@ local roomName = ARGV[8]
 local inviteOnly = ARGV[9]
 local roomSecretHash = ARGV[10]
 local inviteExpiresAt = tonumber(ARGV[11]) or 0
+local inviteId = ARGV[12] or ''
+local oneTime = ARGV[13] or '0'
 local clock = redis.call('TIME')
 local nowMs = tonumber(clock[1]) * 1000 + math.floor(tonumber(clock[2]) / 1000)
 local members = redis.call('HGETALL', room)
@@ -37,10 +39,15 @@ for i = 1, #members, 2 do
 end
 if #peers >= maxPlayers then return { -2 } end
 if redis.call('HLEN', room) == 0 then
-  redis.call('DEL', KEYS[2])
-  redis.call('SREM', KEYS[3], KEYS[2])
+  redis.call('DEL', room)
+  local storedInviteOnly = redis.call('HGET', KEYS[2], 'inviteOnly') or '0'
+  if storedInviteOnly ~= '1' then
+    redis.call('DEL', KEYS[2])
+    redis.call('SREM', KEYS[3], KEYS[2])
+  end
 end
-if redis.call('EXISTS', KEYS[2]) == 1 then
+local metadataExists = redis.call('EXISTS', KEYS[2]) == 1
+if metadataExists then
   local storedInviteOnly = redis.call('HGET', KEYS[2], 'inviteOnly') or '0'
   if storedInviteOnly ~= inviteOnly then return { -3 } end
   if inviteOnly == '1' then
@@ -48,19 +55,37 @@ if redis.call('EXISTS', KEYS[2]) == 1 then
     local storedSecret = redis.call('HGET', KEYS[2], 'roomSecretHash') or ''
     if storedExpiry <= nowMs then return { -4 } end
     if storedSecret ~= roomSecretHash or storedExpiry ~= inviteExpiresAt then return { -5 } end
+    local storedInviteId = redis.call('HGET', KEYS[2], 'inviteId') or ''
+    local storedOneTime = redis.call('HGET', KEYS[2], 'oneTime') or '0'
+    local inviteRevoked = redis.call('HGET', KEYS[2], 'inviteRevoked') or '0'
+    local inviteConsumed = redis.call('HGET', KEYS[2], 'inviteConsumed') or '0'
+    local storedHostPlayerId = redis.call('HGET', KEYS[2], 'hostPlayerId') or ''
+    if storedInviteId ~= inviteId or storedOneTime ~= oneTime then return { -7 } end
+    if inviteRevoked == '1' and player ~= storedHostPlayerId then return { -7 } end
+    if storedOneTime == '1' and inviteConsumed == '1' and player ~= storedHostPlayerId then return { -6 } end
   end
 elseif inviteOnly == '1' and inviteExpiresAt <= nowMs then
   return { -4 }
+end
+if metadataExists and inviteOnly == '1' and oneTime == '1' then
+  local storedHostPlayerId = redis.call('HGET', KEYS[2], 'hostPlayerId') or ''
+  if player ~= storedHostPlayerId then redis.call('HSET', KEYS[2], 'inviteConsumed', '1') end
 end
 redis.call('HSET', room, player, server)
 redis.call('EXPIRE', room, 120)
 if redis.call('EXISTS', KEYS[2]) == 0 then
   redis.call('HSET', KEYS[2], 'gameId', gameId, 'roomId', roomId,
     'discoverable', discoverable, 'maxPlayers', maxPlayers, 'name', roomName,
-    'inviteOnly', inviteOnly, 'roomSecretHash', roomSecretHash, 'inviteExpiresAt', inviteExpiresAt)
+    'inviteOnly', inviteOnly, 'roomSecretHash', roomSecretHash, 'inviteExpiresAt', inviteExpiresAt,
+    'inviteId', inviteId, 'oneTime', oneTime, 'inviteConsumed', '0', 'inviteRevoked', '0',
+    'hostPlayerId', player)
   if discoverable == '1' then redis.call('SADD', KEYS[3], KEYS[2]) end
 end
-redis.call('EXPIRE', KEYS[2], 120)
+if inviteOnly == '1' then
+  redis.call('PEXPIREAT', KEYS[2], inviteExpiresAt)
+else
+  redis.call('EXPIRE', KEYS[2], 120)
+end
 return peers
 `;
 const RATE_SCRIPT = `
@@ -111,7 +136,7 @@ export async function createRedisSignalingCluster(url, { serverId = randomUUID()
       await publisher.set(serverKey, "1", { EX: 60 });
       for (const [key, room] of joinedRooms) {
         await publisher.expire(key, 120);
-        await publisher.expire(room.metadataKey, 120);
+        if (room.metadataExpiresAt === undefined) await publisher.expire(room.metadataKey, 120);
       }
     }).catch(error => logger.error?.("[GameLink Redis heartbeat]", error));
   }, 20_000);
@@ -123,19 +148,40 @@ export async function createRedisSignalingCluster(url, { serverId = randomUUID()
       if (closed) throw new Error("Redis signaling cluster is closed.");
       const result = await publisher.eval(JOIN_SCRIPT, {
         keys: [roomKey(context.gameId, context.roomId), roomMetadataKey(context.gameId, context.roomId), gameRoomsKey(context.gameId)],
-        arguments: [context.playerId, serverId, String(maxPlayers), SERVER_PREFIX, context.gameId, context.roomId, metadata.discoverable ? "1" : "0", metadata.name ?? "", metadata.inviteOnly ? "1" : "0", metadata.roomSecretHash ?? "", String(metadata.inviteExpiresAt ?? 0)]
+        arguments: [context.playerId, serverId, String(maxPlayers), SERVER_PREFIX, context.gameId, context.roomId, metadata.discoverable ? "1" : "0", metadata.name ?? "", metadata.inviteOnly ? "1" : "0", metadata.roomSecretHash ?? "", String(metadata.inviteExpiresAt ?? 0), metadata.inviteId ?? "", metadata.oneTime ? "1" : "0"]
       });
       if (Array.isArray(result) && result[0] === -1) throw new Error("Player is already connected to this room.");
       if (Array.isArray(result) && result[0] === -2) throw new Error("Room is full.");
       if (Array.isArray(result) && result[0] === -3) throw new Error("Room invite mode does not match the room's admission policy.");
       if (Array.isArray(result) && result[0] === -4) throw new Error("Room invite has expired.");
       if (Array.isArray(result) && result[0] === -5) throw new Error("Room invite is invalid or expired.");
+      if (Array.isArray(result) && result[0] === -6) throw new Error("Room invite has already been used.");
+      if (Array.isArray(result) && result[0] === -7) throw new Error("Room invite is invalid or revoked.");
       if (!Array.isArray(result)) throw new Error("Redis returned an invalid room admission result.");
       const key = roomKey(context.gameId, context.roomId);
-      const room = joinedRooms.get(key) ?? { members: new Set(), metadataKey: roomMetadataKey(context.gameId, context.roomId) };
+      const room = joinedRooms.get(key) ?? {
+        members: new Set(), metadataKey: roomMetadataKey(context.gameId, context.roomId),
+        ...(metadata.inviteOnly && metadata.inviteExpiresAt !== undefined ? { metadataExpiresAt: metadata.inviteExpiresAt } : {})
+      };
       room.members.add(context.playerId);
       joinedRooms.set(key, room);
       return result.map(String);
+    },
+    async revokeInvite(context, inviteId) {
+      if (closed) throw new Error("Redis signaling cluster is closed.");
+      const result = await publisher.eval(
+        "if redis.call('HGET', KEYS[1], 'hostPlayerId') ~= ARGV[1] or redis.call('HGET', KEYS[1], 'inviteId') ~= ARGV[2] then return 0 end redis.call('HSET', KEYS[1], 'inviteRevoked', '1') return 1",
+        { keys: [roomMetadataKey(context.gameId, context.roomId)], arguments: [context.playerId, inviteId] }
+      );
+      return Number(result) === 1;
+    },
+    async rotateInvite(context, metadata) {
+      if (closed) throw new Error("Redis signaling cluster is closed.");
+      const result = await publisher.eval(
+        "if redis.call('HGET', KEYS[1], 'hostPlayerId') ~= ARGV[1] then return 0 end redis.call('HSET', KEYS[1], 'inviteId', ARGV[2], 'roomSecretHash', ARGV[3], 'inviteExpiresAt', ARGV[4], 'oneTime', ARGV[5], 'inviteConsumed', '0', 'inviteRevoked', '0') redis.call('PEXPIREAT', KEYS[1], tonumber(ARGV[4])) return 1",
+        { keys: [roomMetadataKey(context.gameId, context.roomId)], arguments: [context.playerId, metadata.inviteId ?? "", metadata.roomSecretHash ?? "", String(metadata.inviteExpiresAt ?? 0), metadata.oneTime ? "1" : "0"] }
+      );
+      return Number(result) === 1;
     },
     async isMember(context, playerId) {
       if (closed) throw new Error("Redis signaling cluster is closed.");
@@ -156,8 +202,12 @@ export async function createRedisSignalingCluster(url, { serverId = randomUUID()
       await publisher.eval(`
         redis.call('HDEL', KEYS[1], ARGV[1])
         if redis.call('HLEN', KEYS[1]) == 0 then
-          redis.call('DEL', KEYS[1], KEYS[2])
-          redis.call('SREM', KEYS[3], KEYS[2])
+          redis.call('DEL', KEYS[1])
+          local inviteOnly = redis.call('HGET', KEYS[2], 'inviteOnly') or '0'
+          if inviteOnly ~= '1' then
+            redis.call('DEL', KEYS[2])
+            redis.call('SREM', KEYS[3], KEYS[2])
+          end
         end
         return 1
       `, { keys: [key, metadataKey, indexKey], arguments: [context.playerId] });

@@ -25,6 +25,8 @@ export interface SignalingClientOptions {
   inviteOnly?: boolean;
   roomSecret?: string;
   inviteExpiresAt?: number;
+  inviteId?: string;
+  inviteOneTime?: boolean;
   connectTimeoutMs?: number;
   maxMessageBytes?: number;
   createWebSocket?: (url: string) => SignalingClientSocket;
@@ -46,6 +48,8 @@ export interface SignalingClientEvents {
   answer: { fromPlayerId: string; signal: string };
   ice: { fromPlayerId: string; candidate: Record<string, unknown> };
   error: Error;
+  "invite-revoked": { inviteId: string };
+  "invite-rotated": { inviteId: string; expiresAt: number };
   close: { code: number; reason: string; wasClean: boolean };
 }
 
@@ -59,9 +63,11 @@ export class SignalingClient {
   private socket: SignalingClientSocket | undefined;
   private connectPromise?: Promise<SignalingJoinResult>;
   private joined: SignalingJoinResult | undefined;
+  private activeInviteId: string | undefined;
   private closed = false;
 
   constructor(private readonly options: SignalingClientOptions) {
+    this.activeInviteId = options.inviteId;
     const url = new URL(options.url);
     if (url.protocol !== "wss:" && url.protocol !== "ws:") {
       throw new TypeError("SignalingClient requires a ws:// or wss:// URL.");
@@ -94,7 +100,11 @@ export class SignalingClient {
         || (options.inviteExpiresAt as number) > Date.now() + 7 * 24 * 60 * 60 * 1000) {
         throw new TypeError("Invite-only rooms require a future inviteExpiresAt timestamp.");
       }
-    } else if (options.roomSecret !== undefined || options.inviteExpiresAt !== undefined) {
+      if (typeof options.inviteId !== "string" || !/^[a-f0-9]{32}$/.test(options.inviteId)) throw new TypeError("Invite-only rooms require a 128-bit hexadecimal inviteId.");
+      if (options.inviteOneTime !== undefined && typeof options.inviteOneTime !== "boolean") throw new TypeError("inviteOneTime must be a boolean.");
+      if (options.inviteOneTime === true && !options.inviteId) throw new TypeError("One-time invites require inviteId.");
+    } else if (options.roomSecret !== undefined || options.inviteExpiresAt !== undefined
+      || options.inviteId !== undefined || options.inviteOneTime !== undefined) {
       throw new TypeError("roomSecret and inviteExpiresAt require inviteOnly: true.");
     }
     if (options.connectTimeoutMs !== undefined
@@ -165,7 +175,9 @@ export class SignalingClient {
             ...(this.options.discoverable === undefined ? {} : { discoverable: this.options.discoverable }),
             ...(this.options.roomName === undefined ? {} : { roomName: this.options.roomName.trim() }),
             ...(this.options.inviteOnly === true ? {
-              inviteOnly: true, roomSecret: this.options.roomSecret, inviteExpiresAt: this.options.inviteExpiresAt
+              inviteOnly: true, roomSecret: this.options.roomSecret, inviteExpiresAt: this.options.inviteExpiresAt,
+              ...(this.options.inviteId === undefined ? {} : { inviteId: this.options.inviteId }),
+              ...(this.options.inviteOneTime === undefined ? {} : { inviteOneTime: this.options.inviteOneTime })
             } : {})
           });
         } catch (error) {
@@ -223,6 +235,24 @@ export class SignalingClient {
     return this.connectPromise;
   }
 
+  revokeInvite(): void {
+    this.assertJoined();
+    if (!this.activeInviteId) throw new Error("There is no active invite to revoke.");
+    this.sendRaw({ type: "invite-revoke", inviteId: this.activeInviteId });
+  }
+
+  rotateInvite(invite: { gameId: string; roomId: string; secret: string; inviteId: string; expiresAt: number; oneTime: boolean }): void {
+    this.assertJoined();
+    if (!this.options.inviteOnly || invite.gameId !== this.options.gameId || invite.roomId !== this.options.roomId
+      || !/^[a-f0-9]{64}$/.test(invite.secret) || !/^[a-f0-9]{32}$/.test(invite.inviteId)
+      || typeof invite.oneTime !== "boolean" || !Number.isSafeInteger(invite.expiresAt)
+      || invite.expiresAt <= Date.now() || invite.expiresAt > Date.now() + 7 * 24 * 60 * 60 * 1000) {
+      throw new TypeError("rotateInvite requires a valid replacement invite for this room.");
+    }
+    this.sendRaw({ type: "invite-rotate", secret: invite.secret, inviteId: invite.inviteId,
+      inviteExpiresAt: invite.expiresAt, inviteOneTime: invite.oneTime });
+  }
+
   sendOffer(targetPlayerId: string, signalText: string): void {
     this.sendSignal("offer", targetPlayerId, signalText);
   }
@@ -259,6 +289,10 @@ export class SignalingClient {
     } else {
       this.events.removeAllListeners();
     }
+  }
+
+  private assertJoined(): void {
+    if (!this.joined || this.closed) throw new Error("Join a signaling room before managing its invite.");
   }
 
   private sendSignal(type: "offer" | "answer", targetPlayerId: string, signalText: string): void {
@@ -308,6 +342,23 @@ export class SignalingClient {
     }
     if (message.gameId !== this.options.gameId || message.roomId !== this.options.roomId) {
       throw new Error("Signaling server message belongs to a different game or room.");
+    }
+    if (message.type === "invite-revoked") {
+      if (typeof message.inviteId !== "string" || message.inviteId !== this.activeInviteId) {
+        throw new TypeError("Invalid invite revocation acknowledgement.");
+      }
+      this.activeInviteId = undefined;
+      this.events.emit("invite-revoked", { inviteId: message.inviteId });
+      return undefined;
+    }
+    if (message.type === "invite-rotated") {
+      if (typeof message.inviteId !== "string" || !/^[a-f0-9]{32}$/.test(message.inviteId)
+        || !Number.isSafeInteger(message.expiresAt) || (message.expiresAt as number) <= Date.now()) {
+        throw new TypeError("Invalid invite rotation acknowledgement.");
+      }
+      this.activeInviteId = message.inviteId;
+      this.events.emit("invite-rotated", { inviteId: message.inviteId, expiresAt: message.expiresAt as number });
+      return undefined;
     }
     if (message.type === "joined") {
       if (typeof message.playerId !== "string" || !message.playerId.trim() || !Array.isArray(message.peers)

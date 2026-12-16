@@ -1,5 +1,5 @@
 export const ROOM_INVITE_KIND = "gamelink-room-invite" as const;
-export const ROOM_INVITE_VERSION = 1 as const;
+export const ROOM_INVITE_VERSION = 2 as const;
 export const DEFAULT_ROOM_INVITE_TTL_MS = 60 * 60 * 1000;
 export const MAX_ROOM_INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const MAX_ROOM_INVITE_BYTES = 16 * 1024;
@@ -11,6 +11,8 @@ export interface RoomInvite {
   roomId: string;
   signalingUrl: string;
   secret: string;
+  inviteId: string;
+  oneTime: boolean;
   createdAt: number;
   expiresAt: number;
 }
@@ -21,6 +23,7 @@ export interface CreateRoomInviteOptions {
   signalingUrl: string;
   now?: number;
   ttlMs?: number;
+  oneTime?: boolean;
   /** Override only for deterministic tests; production should use Web Crypto. */
   randomBytes?: (length: number) => Uint8Array;
 }
@@ -40,18 +43,18 @@ function assertTimestamp(value: number, name: string): void {
   }
 }
 
-function randomSecret(randomBytes?: (length: number) => Uint8Array): string {
+function randomHex(length: number, randomBytes?: (length: number) => Uint8Array): string {
   let bytes: Uint8Array;
   if (randomBytes) {
-    bytes = randomBytes(32);
+    bytes = randomBytes(length);
   } else {
     if (!globalThis.crypto?.getRandomValues) {
       throw new Error("Secure random generation is unavailable; room invites require Web Crypto.");
     }
-    bytes = globalThis.crypto.getRandomValues(new Uint8Array(32));
+    bytes = globalThis.crypto.getRandomValues(new Uint8Array(length));
   }
-  if (!(bytes instanceof Uint8Array) || bytes.byteLength !== 32) {
-    throw new TypeError("Room invite randomBytes must return exactly 32 bytes.");
+  if (!(bytes instanceof Uint8Array) || bytes.byteLength !== length) {
+    throw new TypeError("Room invite randomBytes must return exactly " + length + " bytes.");
   }
   return Array.from(bytes, value => value.toString(16).padStart(2, "0")).join("");
 }
@@ -76,6 +79,9 @@ export function createRoomInvite(options: CreateRoomInviteOptions): RoomInvite {
   if (!Number.isSafeInteger(ttlMs) || ttlMs <= 0 || ttlMs > MAX_ROOM_INVITE_TTL_MS) {
     throw new RangeError("ttlMs must be between 1 ms and 7 days.");
   }
+  if (options.oneTime !== undefined && typeof options.oneTime !== "boolean") {
+    throw new TypeError("oneTime must be a boolean.");
+  }
   const expiresAt = now + ttlMs;
   assertTimestamp(expiresAt, "expiresAt");
   return {
@@ -84,7 +90,9 @@ export function createRoomInvite(options: CreateRoomInviteOptions): RoomInvite {
     gameId: options.gameId,
     roomId: options.roomId,
     signalingUrl: validateSignalingUrl(options.signalingUrl),
-    secret: randomSecret(options.randomBytes),
+    secret: randomHex(32, options.randomBytes),
+    inviteId: randomHex(16, options.randomBytes),
+    oneTime: options.oneTime ?? false,
     createdAt: now,
     expiresAt
   };
@@ -136,6 +144,8 @@ export function parseRoomInvite(
     || !isId(item.gameId) || !isId(item.roomId)
     || typeof item.signalingUrl !== "string"
     || typeof item.secret !== "string" || !/^[a-f0-9]{64}$/.test(item.secret)
+    || typeof item.inviteId !== "string" || !/^[a-f0-9]{32}$/.test(item.inviteId)
+    || typeof item.oneTime !== "boolean"
     || !Number.isSafeInteger(item.createdAt) || !Number.isSafeInteger(item.expiresAt)
     || (item.createdAt as number) < 0
     || (item.expiresAt as number) <= (item.createdAt as number)
@@ -158,6 +168,8 @@ export function parseRoomInvite(
     roomId: item.roomId,
     signalingUrl,
     secret: item.secret,
+    inviteId: item.inviteId,
+    oneTime: item.oneTime,
     createdAt: item.createdAt as number,
     expiresAt: item.expiresAt as number
   };
