@@ -28,7 +28,7 @@ This document distinguishes implemented SDK/reference-backend capabilities from 
 
 - The browser adapter now injects the existing IndexedDB collection adapter into GameLink by default when IndexedDB is available. The IndexedDB implementation still uses its browser-native API internally; a fully abstract cross-platform storage backend and shared storage conformance suite remain open.
 - `createWebRTCTransportAdapter()` now bridges an application-negotiated WebRTC `PeerConnection` into the platform transport contract, including readiness, byte messages, delivery modes, sender IDs, state changes and cleanup. The application still owns signaling and peer creation; the bridge does not discover peers or start a server.
-- Browser, Node and native adapter implementations, signaling abstraction, scheduler/cancellation contracts and full conformance suites remain open.
+- The signaling client can now drive the WebRTC transport bridge through `createSignalingWebRTCTransportAdapter()`, including deterministic offer initiation, early-signal buffering, negotiation timeout and cleanup. Browser, Node and native adapter implementations, scheduler/cancellation contracts and full conformance suites remain open.
 - Do not claim Godot, Unity or Unreal support until native implementations pass shared protocol and adapter tests.
 
 ## Still application- or infrastructure-dependent
@@ -79,3 +79,11 @@ CI is configured to exercise PostgreSQL 16 and Redis 7. A successful CI run is r
 - The signaling backend hashes the secret with SHA-256 and validates it on every join. Redis-backed admission enforces the same secret and exact expiry across instances.
 - Invite links are reusable until expiration. One-time consumption, revocation/rotation and a complete hosted join-page UI remain future work.
 - Player authentication remains application-owned; the room secret is an additional room-level admission credential, not a player identity.
+
+
+## Signaling transport integration
+
+- `createSignalingWebRTCTransportAdapter()` connects an authenticated `SignalingClient` to the existing WebRTC transport bridge.
+- Offer initiation is deterministic by player ID; incoming offer/answer messages are buffered until the matching transport connection is requested.
+- Negotiation has a bounded timeout, pending signals are capped, peer departure rejects pending negotiations and adapter cleanup releases peer connections/listeners.
+- The application still owns player authentication, peer membership orchestration, lobby/game-state policy and snapshot resynchronization. This adapter does not create a backend or provide trickle ICE.
