@@ -54,6 +54,16 @@ export type { DeliveryMode, MessageEnvelope, SignalDescription } from "./network
 export { Room } from "./network/Room";
 export { ReliableOutbox } from "./network/ReliableOutbox";
 export { ReconnectManager } from "./network/ReconnectManager";
+export { SelfHealingEngine } from "./network/SelfHealingEngine";
+export type {
+  SelfHealingOptions,
+  SelfHealingMode,
+  SelfHealingRisk,
+  SelfHealingIncident,
+  SelfHealingRepair,
+  SelfHealingRepairContext,
+  SelfHealingEvents
+} from "./network/SelfHealingEngine";
 export type { ReconnectManagerOptions, ReconnectManagerEvents, ReconnectContext, ReconnectStatus } from "./network/ReconnectManager";
 export type { ReliableOutboxOptions, ReliableOutboxEntry } from "./network/ReliableOutbox";
 export type { RoomOptions, RoomEvents, RoomBroadcastResult } from "./network/Room";

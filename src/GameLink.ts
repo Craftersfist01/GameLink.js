@@ -9,12 +9,14 @@ import {
 import { Database } from "./database/Database";
 import type { DatabaseOptions } from "./database/types";
 import { assertPlatformAdapter, type PlatformAdapter } from "./core/PlatformAdapter";
+import { SelfHealingEngine, type SelfHealingOptions } from "./network/SelfHealingEngine";
 
 export interface GameLinkModuleContext {
   readonly game: GameLink;
   readonly db: Database;
   readonly capabilities: RuntimeCapabilities;
   readonly platformAdapter: PlatformAdapter | undefined;
+  readonly selfHealing: SelfHealingEngine;
   readonly [key: string]: unknown;
 }
 
@@ -31,6 +33,8 @@ export interface GameLinkOptions {
   capabilityOverrides?: CapabilityOverrides;
   /** Optional platform implementation for clock, secure randomness and platform services. */
   platformAdapter?: PlatformAdapter;
+  /** Event-driven background recovery coordinator. Enabled by default; set false to disable. */
+  selfHealing?: boolean | SelfHealingOptions;
 }
 
 export interface GameLinkEvents {
@@ -65,6 +69,7 @@ export class GameLink {
   readonly capabilities: RuntimeCapabilities;
   readonly platformAdapter: PlatformAdapter | undefined;
   readonly modules = new ModuleRegistry<GameLinkModuleContext>();
+  readonly selfHealing: SelfHealingEngine;
   db!: Database;
   private initialized = false;
   private destroyed = false;
@@ -82,6 +87,9 @@ export class GameLink {
       ? assertPlatformAdapter(options.platformAdapter)
       : undefined;
     this.capabilities = this.platformAdapter?.capabilities ?? detectCapabilities(options.capabilityOverrides);
+    this.selfHealing = new SelfHealingEngine(
+      options.selfHealing === false ? { enabled: false } : options.selfHealing === true ? {} : options.selfHealing ?? {}
+    );
     for (const module of options.moduleDefinitions ?? []) this.modules.register(module);
     this.modules.enable(options.enabledModules ?? []);
   }
@@ -120,7 +128,8 @@ export class GameLink {
         game: this,
         db: database,
         capabilities: this.capabilities,
-        platformAdapter: this.platformAdapter
+        platformAdapter: this.platformAdapter,
+        selfHealing: this.selfHealing
       });
 
       if (this.destroyed) {
@@ -169,6 +178,7 @@ export class GameLink {
     } catch (error) {
       cleanupError = error;
     } finally {
+      this.selfHealing.close();
       if (this.initialized) this.db.close();
       this.initialized = false;
       this.events.emit("destroyed", undefined);
