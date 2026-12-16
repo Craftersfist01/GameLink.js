@@ -141,11 +141,10 @@ describe("SignalingClient", () => {
     socket.receive({ type: "invite-revoked", gameId: "game", roomId: "room", inviteId: "1".repeat(32) });
     client.rotateInvite({ gameId: "game", roomId: "room", secret: "b".repeat(64), inviteId: "2".repeat(32), expiresAt: Date.now() + 60_000, oneTime: false });
     expect(JSON.parse(socket.sent[2])).toMatchObject({ type: "invite-rotate", inviteId: "2".repeat(32), inviteOneTime: false });
-    client.revokeInvite();
-    expect(JSON.parse(socket.sent[3])).toMatchObject({ type: "invite-revoke", inviteId: "1".repeat(32) });
+    expect(() => client.revokeInvite()).toThrow("no active invite");
     socket.receive({ type: "invite-rotated", gameId: "game", roomId: "room", inviteId: "2".repeat(32), expiresAt: Date.now() + 60_000 });
     client.revokeInvite();
-    expect(JSON.parse(socket.sent[4])).toMatchObject({ type: "invite-revoke", inviteId: "2".repeat(32) });
+    expect(JSON.parse(socket.sent[3])).toMatchObject({ type: "invite-revoke", inviteId: "2".repeat(32) });
     client.close();
   });
 
