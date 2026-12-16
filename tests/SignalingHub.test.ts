@@ -44,6 +44,22 @@ describe("SignalingHub invite lifecycle", () => {
     expect(secondGuest.closed).toBe(true);
     await hub.close();
   });
+  it("does not reset one-time invite consumption when every peer disconnects", async () => {
+    const hub = new SignalingHub({ authenticate: token => ({ playerId: token }) });
+    const host = new FakeSocket();
+    const guest = new FakeSocket();
+    const secondGuest = new FakeSocket();
+    hub.attach(host); hub.attach(guest); hub.attach(secondGuest);
+    join(host, "host", secretA, inviteA, true); await flush();
+    join(guest, "guest", secretA, inviteA, true); await flush();
+    expect(guest.last()?.type).toBe("joined");
+    host.close();
+    guest.close();
+    join(secondGuest, "second-guest", secretA, inviteA, true); await flush();
+    expect(secondGuest.last()?.type).toBe("error");
+    expect(secondGuest.closed).toBe(true);
+    await hub.close();
+  });
   it("allows the authenticated host to reconnect after a guest consumes a one-time invite", async () => {
     const hub = new SignalingHub({ authenticate: token => ({ playerId: token }) });
     const host = new FakeSocket();
