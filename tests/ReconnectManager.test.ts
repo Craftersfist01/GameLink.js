@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ReconnectManager } from "../src/network/ReconnectManager";
+import { SelfHealingEngine } from "../src/network/SelfHealingEngine";
 import type { PeerConnection, PeerConnectionEvents } from "../src/network/PeerConnection";
 
 class FakePeer {
@@ -111,6 +112,34 @@ describe("ReconnectManager", () => {
     expect(manager.status).toBe("exhausted");
     expect(manager.attemptCount).toBe(2);
     manager.close();
+  });
+
+
+  it("uses one bounded self-healing reconnect cycle after automatic attempts are exhausted", async () => {
+    vi.useFakeTimers();
+    const peer = new FakePeer();
+    const connect = vi.fn(async () => { throw new Error("signaling unavailable"); });
+    const engine = new SelfHealingEngine({ initialDelayMs: 0, maxDelayMs: 0, cooldownMs: 0 });
+    const manager = new ReconnectManager(asPeer(peer), {
+      connect,
+      selfHealing: engine,
+      maxAttempts: 1,
+      initialDelayMs: 1,
+      maxDelayMs: 1,
+      jitterRatio: 0
+    });
+
+    peer.setState("failed");
+    await vi.advanceTimersByTimeAsync(1);
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(connect).toHaveBeenCalledTimes(2);
+    expect(manager.status).toBe("exhausted");
+    expect(engine.activeRepairs).toBe(0);
+    manager.close();
+    engine.close();
   });
 
   it("rejects a replacement peer from another room", async () => {
