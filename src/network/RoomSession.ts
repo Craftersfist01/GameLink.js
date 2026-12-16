@@ -2,18 +2,24 @@ import { EventEmitter } from "../core/EventEmitter";
 import type { TransportRoom } from "./TransportRoom";
 
 export type PlayerConnectionState = "connecting" | "connected" | "reconnecting";
+export type PlayerRole = "host" | "player" | "spectator" | "moderator";
+export type PlayerProfile = Readonly<Record<string, string | number | boolean | null>>;
 
 export interface PlayerPresence {
   readonly playerId: string;
   readonly name: string;
   readonly ready: boolean;
   readonly connectionState: PlayerConnectionState;
+  readonly role: PlayerRole;
+  readonly profile: PlayerProfile;
 }
 
 export interface RoomSessionOptions {
   readonly room: TransportRoom;
   readonly localPlayerId: string;
   readonly localPlayerName?: string;
+  readonly hostPlayerId?: string;
+  readonly localPlayerRole?: PlayerRole;
 }
 
 export interface RoomSessionEvents {
@@ -27,6 +33,20 @@ export interface RoomSessionEvents {
 
 const PRESENCE_MESSAGE = "gamelink:session:presence";
 const MAX_PLAYER_NAME_LENGTH = 64;
+const MAX_PROFILE_BYTES = 4 * 1024;
+function isProfile(value: unknown): value is PlayerProfile {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const entries = Object.entries(value as Record<string, unknown>);
+  return entries.length <= 32 && entries.every(([key, item]) => key.length > 0 && key.length <= 48
+    && (item === null || typeof item === "string" || typeof item === "number" || typeof item === "boolean")
+    && (typeof item !== "number" || Number.isFinite(item))
+    && (typeof item !== "string" || item.length <= 256))
+    && new TextEncoder().encode(JSON.stringify(value)).byteLength <= MAX_PROFILE_BYTES;
+}
+function normalizeProfile(profile: PlayerProfile): PlayerProfile {
+  if (!isProfile(profile)) throw new TypeError("Player profile must contain at most 32 small JSON primitive fields.");
+  return Object.freeze({ ...profile });
+}
 
 function normalizeName(name: string): string {
   if (typeof name !== "string") throw new TypeError("Player name must be a string.");
@@ -38,14 +58,16 @@ function normalizeName(name: string): string {
   return normalized;
 }
 
-function isPresencePayload(value: unknown): value is { name: string; ready: boolean } {
+function isPresencePayload(value: unknown): value is { name: string; ready: boolean; role?: PlayerRole; profile?: PlayerProfile } {
   if (!value || typeof value !== "object") return false;
   const candidate = value as Record<string, unknown>;
   return typeof candidate.name === "string"
     && candidate.name.length > 0
     && candidate.name.length <= MAX_PLAYER_NAME_LENGTH
     && candidate.name.trim() === candidate.name
-    && typeof candidate.ready === "boolean";
+    && typeof candidate.ready === "boolean"
+    && (candidate.role === undefined || ["host", "player", "spectator", "moderator"].includes(String(candidate.role)))
+    && (candidate.profile === undefined || isProfile(candidate.profile));
 }
 
 /**
@@ -73,7 +95,9 @@ export class RoomSession {
       playerId: options.localPlayerId,
       name: normalizeName(options.localPlayerName ?? "Player"),
       ready: false,
-      connectionState: "connected"
+      connectionState: "connected",
+      role: options.localPlayerRole ?? (options.localPlayerId === options.hostPlayerId ? "host" : "player"),
+      profile: Object.freeze({})
     });
 
     this.disposers.push(
@@ -93,7 +117,10 @@ export class RoomSession {
           this.events.emit("error", { playerId, error: new Error("Received invalid player presence data.") });
           return;
         }
-        this.updatePlayer(playerId, { name: message.payload.name, ready: message.payload.ready });
+        this.updatePlayer(playerId, { name: message.payload.name, ready: message.payload.ready,
+          ...(message.payload.profile === undefined ? {} : { profile: normalizeProfile(message.payload.profile) }),
+          ...(message.payload.role === undefined || playerId !== options.hostPlayerId ? {} : { role: message.payload.role })
+        });
       }),
       options.room.on("error", ({ playerId, error }) => this.events.emit("error", { playerId, error })),
       options.room.on("close", () => this.close())
@@ -145,6 +172,28 @@ export class RoomSession {
     this.broadcastPresence();
   }
 
+  setProfile(profile: PlayerProfile): void {
+    this.assertOpen();
+    this.updateLocal({ profile: normalizeProfile(profile) });
+    this.broadcastPresence();
+  }
+
+  setLocalRole(role: PlayerRole): void {
+    this.assertOpen();
+    if (!["host", "player", "spectator", "moderator"].includes(role)) throw new TypeError("Unsupported player role.");
+    this.updateLocal({ role });
+    this.broadcastPresence();
+  }
+
+  assignRole(playerId: string, role: Exclude<PlayerRole, "host">): void {
+    this.assertOpen();
+    if (this.options.localPlayerId !== this.options.hostPlayerId) throw new Error("Only the configured host may assign remote player roles.");
+    if (!["player", "spectator", "moderator"].includes(role)) throw new TypeError("Unsupported assigned role.");
+    if (!this.players.has(playerId)) throw new Error("Player is not connected to this room.");
+    this.updatePlayer(playerId, { role });
+    this.options.room.sendTo(playerId, PRESENCE_MESSAGE, { name: this.localPlayer.name, ready: this.localPlayer.ready, role, profile: this.localPlayer.profile });
+  }
+
   close(): void {
     if (this.closed) return;
     this.closed = true;
@@ -160,7 +209,9 @@ export class RoomSession {
       playerId,
       name: "Player",
       ready: false,
-      connectionState
+      connectionState,
+      role: playerId === this.options.hostPlayerId ? "host" : "player",
+      profile: Object.freeze({})
     });
     this.players.set(playerId, player);
     this.events.emit("playerjoin", { player: { ...player } });
@@ -182,10 +233,10 @@ export class RoomSession {
     this.events.emit("playerupdate", { player: { ...next }, previous: { ...current } });
   }
 
-  private updateLocal(patch: Partial<Pick<PlayerPresence, "name" | "ready">>): void {
+  private updateLocal(patch: Partial<Pick<PlayerPresence, "name" | "ready" | "role" | "profile">>): void {
     const previous = this.localPlayer;
     const next = Object.freeze({ ...previous, ...patch });
-    if (previous.name === next.name && previous.ready === next.ready) return;
+    if (previous.name === next.name && previous.ready === next.ready && previous.role === next.role && JSON.stringify(previous.profile) === JSON.stringify(next.profile)) return;
     this.localPlayer = next;
     this.events.emit("localplayerchange", { player: { ...next } });
   }
@@ -194,7 +245,9 @@ export class RoomSession {
     try {
       this.options.room.sendTo(playerId, PRESENCE_MESSAGE, {
         name: this.localPlayer.name,
-        ready: this.localPlayer.ready
+        ready: this.localPlayer.ready,
+        role: this.localPlayer.role,
+        profile: this.localPlayer.profile
       });
     } catch (cause) {
       const error = cause instanceof Error ? cause : new Error(String(cause));
