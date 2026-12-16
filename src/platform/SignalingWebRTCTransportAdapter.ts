@@ -118,6 +118,8 @@ export function createSignalingWebRTCTransportAdapter(
   const bridge = createWebRTCTransportAdapter(async (transportOptions: PlatformTransportOptions) => {
     if (closed) throw new Error("Signaling transport adapter has been closed.");
     joined ??= await signaling.connect();
+    if (closed) throw new Error("Signaling transport adapter has been closed.");
+    if (!signaling.isJoined) throw new Error("The SignalingClient is not connected to a room.");
     const localPlayerId = joined.playerId;
     const remotePlayerId = transportOptions.peerId;
     if (!remotePlayerId.trim() || remotePlayerId === localPlayerId) {
@@ -165,6 +167,8 @@ export function createSignalingWebRTCTransportAdapter(
     connect: async (transportOptions): Promise<PlatformTransportConnection> => {
       if (closed) throw new Error("Signaling transport adapter has been closed.");
       const result = await signaling.connect();
+      if (closed) throw new Error("Signaling transport adapter has been closed.");
+      if (!signaling.isJoined) throw new Error("The SignalingClient is not connected to a room.");
       joined ??= result;
       for (const peerId of result.peers) knownPeers.add(peerId);
       return bridge.connect(transportOptions);
