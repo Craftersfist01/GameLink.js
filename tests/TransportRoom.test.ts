@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { MeshCrdtSync } from "../src/network/MeshCrdtSync";
 import { TransportRoom } from "../src/network/TransportRoom";
 import type {
   PlatformDeliveryMode,
@@ -199,6 +200,34 @@ describe("TransportRoom reconnect", () => {
       expect(first.closed).toBe(true);
       expect(reconnected).toHaveBeenCalledWith({ playerId: "guest", attempt: 1 });
       expect(room.playerIds).toEqual(["guest"]);
+      room.close();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("publishes current CRDT state on transport replacement without sending while offline", async () => {
+    vi.useFakeTimers();
+    try {
+      const harness = createHarness();
+      const room = new TransportRoom({
+        gameId: "game", roomId: "room", localPlayerId: "host", transport: harness.transport,
+        reconnect: { enabled: true, initialDelayMs: 10 }
+      });
+      const sync = new MeshCrdtSync(room);
+      await room.connectPeer("guest");
+      await vi.advanceTimersByTimeAsync(0);
+      const first = harness.connections.get("guest")!;
+      const sentBefore = first.sent.length;
+      first.setState("failed");
+      sync.counter("score").increment(7);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(first.sent).toHaveLength(sentBefore);
+      await vi.advanceTimersByTimeAsync(10);
+      const replacement = harness.connections.get("guest")!;
+      expect(replacement).not.toBe(first);
+      expect(replacement.sent).toHaveLength(1);
+      const envelope = JSON.parse(new TextDecoder().decode(replacement.sent[0].data));
+      expect(envelope.payload.state.counters.score.components.host).toBe(7);
+      expect(envelope.payload.kind).not.toBe("delta");
       room.close();
     } finally { vi.useRealTimers(); }
   });
