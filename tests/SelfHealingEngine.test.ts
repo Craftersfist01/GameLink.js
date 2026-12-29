@@ -30,6 +30,28 @@ describe("SelfHealingEngine", () => {
     engine.close();
   });
 
+  it("coalesces reports made synchronously inside a repair", async () => {
+    const engine = new SelfHealingEngine({ cooldownMs: 0 });
+    let nested: Promise<boolean> | undefined;
+    const repair = vi.fn(() => {
+      if (!nested) nested = engine.report({ id: "repair" });
+    });
+    engine.registerRepair("repair", repair);
+    expect(await engine.report({ id: "repair" })).toBe(true);
+    expect(await nested).toBe(true);
+    expect(repair).toHaveBeenCalledTimes(1);
+    engine.close();
+  });
+
+  it("does not retry an unregistered repair", async () => {
+    const engine = new SelfHealingEngine({ initialDelayMs: 0, maxDelayMs: 0 });
+    const repair = vi.fn(() => { unregister(); return false; });
+    const unregister = engine.registerRepair("repair", repair);
+    expect(await engine.report({ id: "repair" })).toBe(false);
+    expect(repair).toHaveBeenCalledTimes(1);
+    engine.close();
+  });
+
   it("retries failed repairs with a bounded attempt count", async () => {
     const repair = vi.fn().mockRejectedValue(new Error("temporary"));
     const engine = new SelfHealingEngine({
