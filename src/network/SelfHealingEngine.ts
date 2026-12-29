@@ -159,8 +159,10 @@ export class SelfHealingEngine {
     }
 
     this.rememberAttempt(incident.id);
-    const task = this.execute(incident, registration);
+    let settle!: (result: boolean) => void;
+    const task = new Promise<boolean>(resolve => { settle = resolve; });
     this.inFlight.set(incident.id, task);
+    void this.execute(incident, registration).then(settle, () => settle(false));
     void task.finally(() => {
       if (this.inFlight.get(incident.id) === task) this.inFlight.delete(incident.id);
     });
@@ -171,6 +173,7 @@ export class SelfHealingEngine {
     if (this.closed) return;
     this.closed = true;
     this.repairs.clear();
+    this.inFlight.clear();
     this.lastAttemptAt.clear();
     for (const cancel of this.pendingDelays) cancel();
     this.pendingDelays.clear();
@@ -180,11 +183,12 @@ export class SelfHealingEngine {
   private async execute(incident: SelfHealingIncident, registration: RepairRegistration): Promise<boolean> {
     const maxAttempts = registration.maxAttempts ?? this.options.maxAttempts;
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-      if (this.closed) return false;
+      if (this.closed || this.repairs.get(incident.id) !== registration) return false;
       const context: SelfHealingRepairContext = { ...incident, attempt };
       this.events.emit("repairstart", context);
       try {
         const result = await registration.handler(context);
+        if (this.closed || this.repairs.get(incident.id) !== registration) return false;
         if (result === false) throw new Error("Repair handler reported an unsuccessful recovery.");
         this.events.emit("repairsuccess", context);
         this.lastAttemptAt.delete(incident.id);

@@ -353,7 +353,8 @@ export class MeshCrdtSync {
   }
 
   private publishDeltaAsync(): Promise<void> {
-    const task = this.publishTail.catch(() => undefined).then(() => this.publishDeltaNow());
+    const peers = new Set(this.room.playerIds);
+    const task = this.publishTail.catch(() => undefined).then(() => this.publishDeltaNow(peers));
     this.publishTail = task;
     return task;
   }
@@ -364,20 +365,21 @@ export class MeshCrdtSync {
     return task;
   }
 
-  private async publishDeltaNow(): Promise<void> {
+  private async publishDeltaNow(peers: ReadonlySet<string>): Promise<void> {
     if (this.closed) return;
     try {
       const current = this.buildSnapshot();
       this.assertStateSize(current);
       if (this.options.persistSnapshot) await this.persistSnapshot(current);
-      if (this.room.playerIds.length === 0) return;
+      if (peers.size === 0) return;
       const previous = this.lastPublishedSnapshot ?? { version: 1 as const, gameId: current.gameId, roomId: current.roomId, counters: {}, sets: {} };
       const delta = this.createDelta(current, previous);
       if (Object.keys(delta.counters).length === 0 && Object.keys(delta.sets).length === 0) return;
       const frame: MeshCrdtFrame = { version: 1, id: createId(), originId: this.room.options.localPlayerId, path: [this.room.options.localPlayerId], state: delta, kind: "delta" };
       if (this.options.signPayload) await this.signFrame(frame);
       this.remember(frame.originId, frame.id);
-      this.forward(frame, undefined);
+      if (this.closed) return;
+      this.forward(frame, undefined, peers);
       this.lastPublishedSnapshot = current;
     } catch (error) {
       this.emitError(undefined, error);
@@ -395,6 +397,7 @@ export class MeshCrdtSync {
       const frame: MeshCrdtFrame = { version: 1, id: createId(), originId: this.room.options.localPlayerId, path: [this.room.options.localPlayerId], state };
       if (this.options.signPayload) await this.signFrame(frame);
       this.remember(frame.originId, frame.id);
+      if (this.closed) return;
       this.forward(frame, undefined);
       this.lastPublishedSnapshot = state;
     } catch (error) {
@@ -432,7 +435,9 @@ export class MeshCrdtSync {
     if (typeof frame.signature !== "string" || frame.signature.length === 0 || frame.signature.length > 2048) throw new TypeError("signPayload must return a signature between 1 and 2048 characters.");
   }
   private sendSnapshotTo(peerId: string): void {
-    void this.sendSnapshotToAsync(peerId).catch(error => this.emitError(peerId, error));
+    const task = this.publishTail.catch(() => undefined).then(() => this.sendSnapshotToAsync(peerId));
+    this.publishTail = task;
+    void task.catch(error => this.emitError(peerId, error));
   }
 
   private async sendSnapshotToAsync(peerId: string): Promise<void> {
@@ -448,6 +453,7 @@ export class MeshCrdtSync {
       state
     };
     await this.signFrame(frame);
+    if (this.closed || !this.room.playerIds.includes(peerId)) return;
     this.remember(frame.originId, frame.id);
     this.sendTo(peerId, frame);
   }
@@ -477,6 +483,7 @@ export class MeshCrdtSync {
         }
       }
 
+      if (this.closed) return;
       const key = `${frame.originId}:${frame.id}`;
       if (this.seen.has(key)) return;
       const snapshot = this.validateSnapshot(frame.state);
@@ -514,12 +521,13 @@ export class MeshCrdtSync {
     return frame;
   }
 
-  private forward(frame: MeshCrdtFrame, senderId: string | undefined): void {
+  private forward(frame: MeshCrdtFrame, senderId: string | undefined, recipients?: ReadonlySet<string>): void {
+    if (this.closed) return;
     const path = senderId === undefined ? frame.path : [...frame.path, this.room.options.localPlayerId];
     if (path.length > this.maxHops + 1) return;
     const relayed: MeshCrdtFrame = { ...frame, path };
     for (const peerId of this.room.playerIds) {
-      if (peerId === senderId || path.includes(peerId) || !this.isPeerAuthorized(peerId)) continue;
+      if ((recipients && !recipients.has(peerId)) || peerId === senderId || path.includes(peerId) || !this.isPeerAuthorized(peerId)) continue;
       this.sendTo(peerId, relayed);
     }
   }
