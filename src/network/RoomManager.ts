@@ -36,7 +36,7 @@ export class ManagedRoom {
   readonly session: RoomSession;
   private lobbyInstance: Lobby | undefined;
   private closed = false;
-  private syncInstance?: MeshCrdtSync | PersistentMeshCrdtSync;
+  private syncInstance: MeshCrdtSync | PersistentMeshCrdtSync | undefined;
   private syncOpening = false;
 
   constructor(
