@@ -53,6 +53,8 @@ export interface MeshCrdtSyncOptions {
   verifyPayload?: (originId: string, canonicalPayload: string, signature: string) => boolean | Promise<boolean>;
   /** Reject unsigned or invalidly signed frames. Defaults to false for development compatibility. */
   requireSignatures?: boolean;
+  /** Restore validated state before subscribing to network events. */
+  initialSnapshot?: unknown;
   /** Persist a validated local snapshot before publishing or relaying it. */
   persistSnapshot?: (snapshot: MeshCrdtSnapshot) => void | Promise<void>;
   /** Optional event-driven coordinator for bounded CRDT snapshot resynchronization. */
@@ -162,6 +164,10 @@ export class MeshCrdtSync {
       throw new TypeError("signPayload and verifyPayload must be configured together.");
     }
 
+    if (options.initialSnapshot !== undefined) {
+      this.mergeSnapshot(this.validateSnapshot(options.initialSnapshot), "remote");
+    }
+
     if (options.selfHealing?.enabled) {
       this.unregisterSelfHealingRepair = options.selfHealing.registerRepair(this.selfHealingRepairId, async () => {
         if (this.closed) return false;
@@ -236,9 +242,6 @@ export class MeshCrdtSync {
     const parsed = this.validateSnapshot(input);
     this.mergeSnapshot(parsed, "remote");
     void this.publishDeltaAsync().catch(error => this.emitError(undefined, error));
-    if (this.options.persistSnapshot) {
-      void this.persistCurrentState().catch(error => this.emitError(undefined, error));
-    }
     this.events.emit("synced", {
       peerId: "snapshot",
       counters: Object.keys(parsed.counters).length,
@@ -352,14 +355,14 @@ export class MeshCrdtSync {
     }
   }
 
-  private async persistCurrentState(): Promise<void> {
-    const snapshot = this.buildSnapshot();
-    this.assertStateSize(snapshot);
-    await this.persistSnapshot(snapshot);
-  }
+  private persistenceTail: Promise<void> = Promise.resolve();
 
-  private async persistSnapshot(snapshot: MeshCrdtSnapshot): Promise<void> {
-    await this.options.persistSnapshot?.(snapshot);
+  private persistSnapshot(snapshot: MeshCrdtSnapshot): Promise<void> {
+    const task = this.persistenceTail.catch(() => undefined).then(async () => {
+      await this.options.persistSnapshot?.(snapshot);
+    });
+    this.persistenceTail = task;
+    return task;
   }
 
   private publishDeltaAsync(): Promise<void> {

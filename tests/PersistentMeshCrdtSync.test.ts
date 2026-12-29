@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { Database } from "../src/database/Database";
 import { EventEmitter } from "../src/core/EventEmitter";
 import { PersistentMeshCrdtSync } from "../src/network/PersistentMeshCrdtSync";
+import { TransportRoom } from "../src/network/TransportRoom";
 import type { RoomEvents, RoomOptions } from "../src/network/Room";
 
 class FakeRoom {
@@ -19,6 +20,31 @@ function room(playerId: string): FakeRoom {
 }
 
 describe("PersistentMeshCrdtSync", () => {
+  it("restores durable state before the first TransportRoom snapshot", async () => {
+    const database = await Database.open({ adapter: "memory" });
+    const first = await PersistentMeshCrdtSync.open(room("player-a") as never, database);
+    first.counter("score").increment(9);
+    await first.close();
+    const sent: Uint8Array[] = [];
+    const transportRoom = new TransportRoom({
+      gameId: "game", roomId: "persistent-room", localPlayerId: "player-a",
+      transport: { connect: async () => ({
+        state: "open", send: data => { sent.push(data); },
+        onMessage: () => () => {}, onStateChange: () => () => {}, close: () => {}
+      }) }
+    });
+    await transportRoom.connectPeer("guest");
+    const restored = await PersistentMeshCrdtSync.open(transportRoom, database);
+    expect(sent.length).toBeGreaterThan(0);
+    for (const data of sent) {
+      const frame = JSON.parse(new TextDecoder().decode(data));
+      expect(frame.payload.state.counters.score.components["player-a"]).toBe(9);
+    }
+    await restored.close();
+    transportRoom.close();
+    database.close();
+  });
+
   it("restores counters and OR-Set state from the database", async () => {
     const database = await Database.open({ adapter: "memory" });
     const first = await PersistentMeshCrdtSync.open(room("player-a") as never, database);
