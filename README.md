@@ -607,3 +607,7 @@ Room sessions now expose bounded player profiles (`setProfile`), readiness and d
 
 
 Room invitations use version 2 payloads with unique IDs, expiry and optional one-time consumption. The host can revoke an invite with `SignalingClient.revokeInvite()` or rotate it with `rotateInvite()`. The Redis reference adapter enforces one-time consumption and host-only invite management atomically across instances. See [the room invite lifecycle guide](docs/ROOM-MANAGER.md#invite-lifecycle-optional-signaling-backend).
+
+### CRDT recovery lifecycle
+
+Initial peer snapshots and local publications share a serialized queue. Local deltas target peers present when the publication is requested; newly attached peers receive a full snapshot instead. The optional self-healing coordinator bounds recovery attempts and coalesces concurrent reports. Closing synchronization prevents queued sends; closing the coordinator cancels retry delays, but cannot interrupt an already running application callback.
