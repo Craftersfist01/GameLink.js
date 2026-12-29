@@ -884,3 +884,8 @@ GameLink.js erfüllt das Ziel eines universellen Multiplayer- und Game-Backend-S
 - [ ] Multi-peer integration, documentation and final main CI.
 
 - [ ] ManagedRoom.createSync and leaveAsync: implementation and durable reopen regression test added; CI pending. Counter/set API only; additional types remain open.
+
+### Verification update
+
+- Phase 1 post-merge CI run 52507606344 completed successfully. Supersedes PR #56.
+- Phase 2: coalesced queued delta publications; burst regression test passed in PR #61 CI run 52551990597 before conflict resolution.

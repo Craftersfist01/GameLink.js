@@ -421,3 +421,18 @@ describe("Phase 2 recovery integrity", () => {
     left.close(); right.close();
   });
 });
+
+ it("coalesces a synchronous burst into one durable delta publication", async () => {
+  const a = room("burst-a"); const b = room("burst-b");
+  const persist = vi.fn(async () => {});
+  const left = new MeshCrdtSync(a as never, { persistSnapshot: persist });
+  const right = new MeshCrdtSync(b as never);
+  a.connect(b);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  persist.mockClear(); a.sent.length = 0;
+  for (let i = 0; i < 100; i++) left.counter("score").increment(1);
+  await vi.waitFor(() => expect(right.counter("score").value).toBe(100));
+  expect(persist).toHaveBeenCalledTimes(1);
+  expect(a.sent).toHaveLength(1);
+  left.close(); right.close();
+});
