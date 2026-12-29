@@ -1,5 +1,9 @@
 import { EventEmitter } from "../core/EventEmitter";
 import type { PlatformTransportAdapter } from "../core/PlatformAdapter";
+import { MeshCrdtSync } from "./MeshCrdtSync";
+import type { MeshCrdtSyncOptions } from "./MeshCrdtSync";
+import { PersistentMeshCrdtSync } from "./PersistentMeshCrdtSync";
+import type { Database } from "../database/Database";
 import { Lobby } from "./Lobby";
 import type { LobbyOptions } from "./Lobby";
 import { RoomSession } from "./RoomSession";
@@ -32,6 +36,8 @@ export class ManagedRoom {
   readonly session: RoomSession;
   private lobbyInstance: Lobby | undefined;
   private closed = false;
+  private syncInstance?: MeshCrdtSync | PersistentMeshCrdtSync;
+  private syncOpening = false;
 
   constructor(
     options: ManagedRoomOptions,
@@ -79,6 +85,36 @@ export class ManagedRoom {
     return this.transport.removePeer(playerId);
   }
 
+  /** Open one room-scoped CRDT session, optionally backed by a database. */
+  async createSync(options: MeshCrdtSyncOptions & { database?: Database } = {}): Promise<MeshCrdtSync | PersistentMeshCrdtSync> {
+    this.assertOpen();
+    if (this.syncInstance || this.syncOpening) throw new Error("A sync session already exists for this room.");
+    this.syncOpening = true;
+    try {
+      const { database, ...syncOptions } = options;
+      const sync = database
+        ? await PersistentMeshCrdtSync.open(this.transport, database, syncOptions)
+        : new MeshCrdtSync(this.transport, syncOptions);
+      if (this.isClosed) {
+        await sync.close();
+        throw new Error("ManagedRoom closed while opening synchronization.");
+      }
+      this.syncInstance = sync;
+      return sync;
+    } finally {
+      this.syncOpening = false;
+    }
+  }
+
+  /** Flush durable state before leaving the room. */
+  async leaveAsync(): Promise<void> {
+    try {
+      await this.syncInstance?.close();
+    } finally {
+      this.leave();
+    }
+  }
+
   createLobby(options: Omit<LobbyOptions, "session" | "hostPlayerId"> = {}): Lobby {
     this.assertOpen();
     if (this.lobbyInstance) throw new Error("A lobby already exists for this room.");
@@ -96,6 +132,9 @@ export class ManagedRoom {
 
   leave(): void {
     if (this.closed) return;
+    const sync = this.syncInstance;
+    this.syncInstance = undefined;
+    if (sync) void Promise.resolve(sync.close()).catch(() => undefined);
     this.lobbyInstance?.close();
     this.lobbyInstance = undefined;
     this.session.close();
