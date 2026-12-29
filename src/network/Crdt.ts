@@ -446,3 +446,42 @@ export class ORSet<T = unknown> {
     return count;
   }
 }
+
+
+export interface LwwRegisterState<T> {
+  clock: number;
+  actorId: string;
+  value: T;
+}
+
+/** Logical-clock register with deterministic actor and canonical-value tie breaking. */
+export class LwwRegister<T = unknown> {
+  private state: LwwRegisterState<T> | undefined;
+  constructor(readonly actorId: string, private readonly onChange: CrdtChangeListener = () => {}) {
+    validActor(actorId);
+  }
+  get value(): T | undefined {
+    return this.state ? cloneValue(this.state.value) : undefined;
+  }
+  set(value: T): void {
+    const clock = (this.state?.clock ?? 0) + 1;
+    if (!Number.isSafeInteger(clock)) throw new RangeError("Register clock exhausted.");
+    this.state = { clock, actorId: this.actorId, value: cloneValue(value) };
+    this.onChange();
+  }
+  exportState(): LwwRegisterState<T> | undefined {
+    return this.state ? cloneValue(this.state) : undefined;
+  }
+  merge(input: unknown): boolean {
+    if (!isPlainObject(input) || !Number.isSafeInteger(input.clock) || (input.clock as number) <= 0
+      || typeof input.actorId !== "string") throw new TypeError("Invalid register state.");
+    validActor(input.actorId);
+    const next = { clock: input.clock as number, actorId: input.actorId, value: cloneValue(input.value) as T };
+    const old = this.state;
+    if (old && (next.clock < old.clock || (next.clock === old.clock &&
+      (next.actorId < old.actorId || (next.actorId === old.actorId &&
+      canonicalJson(next.value) <= canonicalJson(old.value)))))) return false;
+    this.state = next;
+    return true;
+  }
+}
