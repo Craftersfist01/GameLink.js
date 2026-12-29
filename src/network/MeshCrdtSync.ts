@@ -1,7 +1,7 @@
 import { EventEmitter } from "../core/EventEmitter";
 import { canonicalJson, GCounter, ORSet } from "./Crdt";
 import type { GCounterState, ORSetState } from "./Crdt";
-import type { Room } from "./Room";
+import type { Room, RoomEvents } from "./Room";
 import type { TransportRoom } from "./TransportRoom";
 import type { ReplicaStabilityTracker } from "./ReplicaStabilityTracker";
 import type { SelfHealingEngine } from "./SelfHealingEngine";
@@ -171,11 +171,13 @@ export class MeshCrdtSync {
       }, "safe", { maxAttempts: 2 });
     }
 
-    this.unsubscribers.push(
-      room.on("message", event => { void this.handleMessage(event.playerId, event.message); }),
-      room.on("peerready", event => this.sendSnapshotTo(event.playerId)),
-      room.on("close", () => this.close())
-    );
+    const onMessage = (event: RoomEvents["message"]) => { void this.handleMessage(event.playerId, event.message); };
+    const onReady = (event: RoomEvents["peerready"]) => this.sendSnapshotTo(event.playerId);
+    if ("readyPlayerIds" in room) {
+      this.unsubscribers.push(room.on("message", onMessage), room.on("peerready", onReady), room.on("close", () => this.close()));
+    } else {
+      this.unsubscribers.push(room.on("message", onMessage), room.on("peerready", onReady), room.on("close", () => this.close()));
+    }
     if ("readyPlayerIds" in room) {
       for (const peerId of room.readyPlayerIds) this.sendSnapshotTo(peerId);
     }
