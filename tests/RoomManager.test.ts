@@ -1,3 +1,4 @@
+import { Database } from "../src/database/Database";
 import { describe, expect, it, vi } from "vitest";
 import { RoomManager } from "../src/network/RoomManager";
 import type { PlatformTransportAdapter, PlatformTransportConnection, PlatformTransportMessage } from "../src/core/PlatformAdapter";
@@ -85,4 +86,22 @@ describe("RoomManager", () => {
       gameId: "game", roomId: "one", localPlayerId: "host", transport: createTransport()
     })).toThrow(/destroyed/);
   });
+});
+
+ it("opens one durable sync session and restores state after leaving", async () => {
+  const database = await Database.open({ adapter: "memory" });
+  const manager = new RoomManager();
+  const options = {gameId:"game", roomId:"sync", localPlayerId:"host", transport:createTransport()};
+  const room = manager.createRoom(options);
+  const pending = room.createSync({ database });
+  await expect(room.createSync()).rejects.toThrow(/already exists/);
+  const sync = await pending;
+  sync.counter("score").increment(4);
+  await room.leaveAsync();
+  const next = manager.createRoom(options);
+  const restored = await next.createSync({ database });
+  expect(restored.counter("score").value).toBe(4);
+  await next.leaveAsync();
+  manager.destroy();
+  database.close();
 });
