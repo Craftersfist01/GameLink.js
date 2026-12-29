@@ -869,3 +869,16 @@ GameLink.js erfüllt das Ziel eines universellen Multiplayer- und Game-Backend-S
 
 - MeshCrdtSync supports TransportRoom and publishes a full snapshot on peer readiness, including replacement connections. Offline peers are excluded from delta publication. Regression coverage added; CI verification pending.
 - Remaining: bidirectional recovery integration tests, persistent synchronization and high-level sync API.
+
+
+### Phase 2 execution checklist
+
+- [x] Transport snapshot recovery (PR #57, main CI passed).
+- [x] Durable transport synchronization (PR #58, PR CI passed; main CI pending).
+- [ ] Verify combined-state validation and repeated bidirectional recovery (regression tests added).
+- [ ] Persistence failure and shutdown tests; replica isolation.
+- [ ] High-level typed sync API integrated with ManagedRoom.
+- [ ] Bounded publication queues, delta efficiency and backpressure.
+- [ ] Additional CRDT conflict semantics and convergence tests.
+- [ ] Bounded self-healing coordination and security validation.
+- [ ] Multi-peer integration, documentation and final main CI.

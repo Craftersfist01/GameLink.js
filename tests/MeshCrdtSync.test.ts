@@ -386,3 +386,38 @@ describe("MeshCrdtSync", () => {
   });
 
 });
+
+
+describe("Phase 2 recovery integrity", () => {
+  it("rejects combined capacity overflow without partially applying a snapshot", () => {
+    const source = new MeshCrdtSync(room("source") as never);
+    const target = new MeshCrdtSync(room("target") as never, { maxStructures: 2 });
+    target.counter("existing").increment(1);
+    source.counter("existing").increment(5);
+    source.counter("new").increment(2);
+    source.set("extra").add("value");
+    const before = target.exportSnapshot();
+    expect(() => target.applySnapshot(source.exportSnapshot())).toThrow();
+    expect(target.exportSnapshot()).toEqual(before);
+    source.close(); target.close();
+  });
+
+  it("converges after repeated disconnects with changes on both sides", async () => {
+    const a = room("a"); const b = room("b");
+    const left = new MeshCrdtSync(a as never);
+    const right = new MeshCrdtSync(b as never);
+    a.connect(b);
+    for (let round = 1; round <= 3; round++) {
+      a.peers.clear(); b.peers.clear();
+      left.counter("score").increment(2);
+      right.counter("score").increment(3);
+      await new Promise(resolve => setTimeout(resolve, 0));
+      a.connect(b);
+      await vi.waitFor(() => {
+        expect(left.counter("score").value).toBe(round * 5);
+        expect(right.counter("score").value).toBe(round * 5);
+      });
+    }
+    left.close(); right.close();
+  });
+});
