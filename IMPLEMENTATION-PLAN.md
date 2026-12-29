@@ -889,3 +889,5 @@ GameLink.js erfüllt das Ziel eines universellen Multiplayer- und Game-Backend-S
 
 - Phase 1 post-merge CI run 52507606344 completed successfully. Supersedes PR #56.
 - Phase 2: coalesced queued delta publications; burst regression test passed in PR #61 CI run 52551990597 before conflict resolution.
+
+- [ ] Logical-clock LWW register primitive and convergence tests added; mesh snapshot/delta integration and maps remain open.
