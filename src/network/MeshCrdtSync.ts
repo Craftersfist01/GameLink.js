@@ -381,14 +381,25 @@ export class MeshCrdtSync {
     return task;
   }
 
+  private pendingDelta: { peers: Set<string>; task: Promise<void> } | undefined;
+
   private publishDeltaAsync(): Promise<void> {
+    if (this.pendingDelta) {
+      for (const peer of this.readyPlayerIds) this.pendingDelta.peers.add(peer);
+      return this.pendingDelta.task;
+    }
     const peers = new Set(this.readyPlayerIds);
-    const task = this.publishTail.catch(() => undefined).then(() => this.publishDeltaNow(peers));
+    const task = this.publishTail.catch(() => undefined).then(() => {
+      if (this.pendingDelta?.task === task) this.pendingDelta = undefined;
+      return this.publishDeltaNow(peers);
+    });
+    this.pendingDelta = { peers, task };
     this.publishTail = task;
     return task;
   }
 
   private publishSnapshotAsync(): Promise<void> {
+    this.pendingDelta = undefined;
     const task = this.publishTail.catch(() => undefined).then(() => this.publishSnapshotNow());
     this.publishTail = task;
     return task;
@@ -464,6 +475,7 @@ export class MeshCrdtSync {
     if (typeof frame.signature !== "string" || frame.signature.length === 0 || frame.signature.length > 2048) throw new TypeError("signPayload must return a signature between 1 and 2048 characters.");
   }
   private sendSnapshotTo(peerId: string): void {
+    this.pendingDelta = undefined;
     const task = this.publishTail.catch(() => undefined).then(() => this.sendSnapshotToAsync(peerId));
     this.publishTail = task;
     void task.catch(error => this.emitError(peerId, error));
