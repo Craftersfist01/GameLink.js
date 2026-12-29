@@ -70,7 +70,7 @@ export type { ReliableOutboxOptions, ReliableOutboxEntry } from "./network/Relia
 export type { RoomOptions, RoomEvents, RoomBroadcastResult } from "./network/Room";
 export { StateSync } from "./network/StateSync";
 export type { StateSyncOptions, StateSyncEvents, SyncOperation, SyncRecord, SyncSnapshot } from "./network/StateSync";
-export { GCounter, ORSet, canonicalJson } from "./network/Crdt";
+export { GCounter, ORSet, LwwRegister, canonicalJson } from "./network/Crdt";
 export { ReplicaStabilityTracker } from "./network/ReplicaStabilityTracker";
 export { ReplicaStabilityClient, ReplicaStabilityClientError } from "./network/ReplicaStabilityClient";
 export type { ReplicaStabilityClientOptions, ReplicaStabilityClientEvents, ReplicaRegistration } from "./network/ReplicaStabilityClient";
@@ -80,7 +80,7 @@ export { SignedKeyManifestClient, SignedKeyManifestClientError } from "./network
 export type { SignedKeyManifestClientOptions, SignedKeyManifestSubscribeOptions } from "./network/SignedKeyManifestClient";
 export type { SignedKeyManifest, SignedKeyManifestEntry, SignedKeyManifestEnvelope, SignedKeyManifestVerifierState } from "./network/SignedKeyManifest";
 export type { ReplicaAckVector, ReplicaStabilityMember, ReplicaStabilitySnapshot, ReplicaStabilityOptions } from "./network/ReplicaStabilityTracker";
-export type { GCounterState, ORSetState, ORSetEntry, ORSetRemovedRange, CrdtChangeListener } from "./network/Crdt";
+export type { LwwRegisterState, GCounterState, ORSetState, ORSetEntry, ORSetRemovedRange, CrdtChangeListener } from "./network/Crdt";
 export { MeshCrdtSync } from "./network/MeshCrdtSync";
 export type { MeshCrdtSyncOptions, MeshCrdtSyncEvents, MeshCrdtSnapshot, MeshCrdtFrame } from "./network/MeshCrdtSync";
 
