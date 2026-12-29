@@ -20,6 +20,8 @@ export class PersistentMeshCrdtSync {
   private readonly key: string;
   private saveTail: Promise<void> = Promise.resolve();
   private closed = false;
+  private finalSnapshot: MeshCrdtSnapshot | undefined;
+  private closeTask: Promise<void> | undefined;
 
   private constructor(
     private readonly database: Database,
@@ -31,7 +33,7 @@ export class PersistentMeshCrdtSync {
       ...options,
       persistSnapshot: async snapshot => {
         await options.persistSnapshot?.(snapshot);
-        await this.enqueueSave(this.sync.exportSnapshot());
+        if (!this.closed) await this.enqueueSave(this.sync.exportSnapshot());
       }
     });
   }
@@ -121,12 +123,21 @@ export class PersistentMeshCrdtSync {
    * Stop synchronization and persist a final snapshot.
    * The Room and its PeerConnections are not closed.
    */
-  async close(): Promise<void> {
-    if (this.closed) return;
-    const finalSnapshot = this.sync.exportSnapshot();
-    this.sync.close();
-    this.closed = true;
-    await this.enqueueSave(finalSnapshot);
+  close(): Promise<void> {
+    if (this.closeTask) return this.closeTask;
+    if (!this.finalSnapshot) {
+      this.finalSnapshot = this.sync.exportSnapshot();
+      this.closed = true;
+      this.sync.close();
+    }
+    const task = this.enqueueSave(this.finalSnapshot).then(() => {
+      // Keep the resolved task so repeated close calls remain idempotent.
+    }, error => {
+      this.closeTask = undefined;
+      throw error;
+    });
+    this.closeTask = task;
+    return task;
   }
 
   private enqueueSave(snapshot: MeshCrdtSnapshot): Promise<void> {

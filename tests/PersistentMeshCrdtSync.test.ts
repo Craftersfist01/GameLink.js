@@ -108,3 +108,20 @@ describe("PersistentMeshCrdtSync", () => {
     database.close();
   });
 });
+
+ it("retries a failed final durable write and shares concurrent close calls", async () => {
+  const database = await Database.open({ adapter: "memory" });
+  const sync = await PersistentMeshCrdtSync.open(room("player-a") as never, database);
+  sync.counter("score").increment(8);
+  await sync.flush();
+  const write = vi.spyOn(database, "set").mockRejectedValue(new Error("storage unavailable"));
+  const first = sync.close();
+  expect(sync.close()).toBe(first);
+  await expect(first).rejects.toThrow("storage unavailable");
+  write.mockRestore();
+  await sync.close();
+  const restored = await PersistentMeshCrdtSync.open(room("player-a") as never, database);
+  expect(restored.counter("score").value).toBe(8);
+  await restored.close();
+  database.close();
+});
