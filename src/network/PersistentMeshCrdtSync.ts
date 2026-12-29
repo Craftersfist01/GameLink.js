@@ -3,6 +3,7 @@ import { canonicalJson } from "./Crdt";
 import { MeshCrdtSync } from "./MeshCrdtSync";
 import type { MeshCrdtSnapshot, MeshCrdtSyncEvents, MeshCrdtSyncOptions } from "./MeshCrdtSync";
 import type { Room } from "./Room";
+import type { TransportRoom } from "./TransportRoom";
 
 const DEFAULT_COLLECTION = "__gamelink_crdt_snapshots_v1";
 
@@ -22,7 +23,7 @@ export class PersistentMeshCrdtSync {
 
   private constructor(
     private readonly database: Database,
-    room: Room,
+    room: Room | TransportRoom,
     options: MeshCrdtSyncOptions
   ) {
     this.key = canonicalJson([room.options.gameId, room.options.roomId]);
@@ -30,7 +31,7 @@ export class PersistentMeshCrdtSync {
       ...options,
       persistSnapshot: async snapshot => {
         await options.persistSnapshot?.(snapshot);
-        await this.enqueueSave(snapshot);
+        await this.enqueueSave(this.sync.exportSnapshot());
       }
     });
   }
@@ -40,16 +41,17 @@ export class PersistentMeshCrdtSync {
    * Use a Database opened with the IndexedDB adapter for persistence across reloads.
    */
   static async open(
-    room: Room,
+    room: Room | TransportRoom,
     database: Database,
     options: MeshCrdtSyncOptions = {}
   ): Promise<PersistentMeshCrdtSync> {
     const key = canonicalJson([room.options.gameId, room.options.roomId]);
     const saved = await database.get<unknown>(DEFAULT_COLLECTION, key);
-    const durable = new PersistentMeshCrdtSync(database, room, options);
+    const durable = new PersistentMeshCrdtSync(database, room, {
+      ...options, initialSnapshot: saved ?? options.initialSnapshot
+    });
 
     try {
-      if (saved !== undefined) await durable.applySnapshot(saved);
       await durable.flush();
       // Also synchronize peers that were already ready before this wrapper opened.
       await durable.sync.syncNow();
@@ -71,7 +73,7 @@ export class PersistentMeshCrdtSync {
     // local database transaction has completed successfully.
     return this.sync.on("synced", payload => {
       void this.flush().then(
-        () => (listener as (value: MeshCrdtSyncEvents["synced"]) => void)(payload)
+        () => { if (!this.closed) (listener as (value: MeshCrdtSyncEvents["synced"]) => void)(payload); }
       ).catch(error => {
         this.sync.events.emit("error", { error: toError(error) });
       });
