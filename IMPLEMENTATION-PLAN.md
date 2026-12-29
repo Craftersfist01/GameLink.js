@@ -882,3 +882,5 @@ GameLink.js erfüllt das Ziel eines universellen Multiplayer- und Game-Backend-S
 - [ ] Additional CRDT conflict semantics and convergence tests.
 - [ ] Bounded self-healing coordination and security validation.
 - [ ] Multi-peer integration, documentation and final main CI.
+
+- [ ] ManagedRoom.createSync and leaveAsync: implementation and durable reopen regression test added; CI pending. Counter/set API only; additional types remain open.
