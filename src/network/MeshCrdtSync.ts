@@ -1,7 +1,8 @@
 import { EventEmitter } from "../core/EventEmitter";
 import { canonicalJson, GCounter, ORSet } from "./Crdt";
 import type { GCounterState, ORSetState } from "./Crdt";
-import type { Room } from "./Room";
+import type { Room, RoomEvents } from "./Room";
+import type { TransportRoom } from "./TransportRoom";
 import type { ReplicaStabilityTracker } from "./ReplicaStabilityTracker";
 import type { SelfHealingEngine } from "./SelfHealingEngine";
 
@@ -127,7 +128,7 @@ export class MeshCrdtSync {
   private readonly maxSetTags: number;
 
   constructor(
-    private readonly room: Room,
+    private readonly room: Room | TransportRoom,
     private readonly options: MeshCrdtSyncOptions = {}
   ) {
     this.replicaId = options.replicaId ?? room.options.localPlayerId;
@@ -170,11 +171,16 @@ export class MeshCrdtSync {
       }, "safe", { maxAttempts: 2 });
     }
 
-    this.unsubscribers.push(
-      room.on("message", event => { void this.handleMessage(event.playerId, event.message); }),
-      room.on("peerready", event => this.sendSnapshotTo(event.playerId)),
-      room.on("close", () => this.close())
-    );
+    const onMessage = (event: RoomEvents["message"]) => { void this.handleMessage(event.playerId, event.message); };
+    const onReady = (event: RoomEvents["peerready"]) => this.sendSnapshotTo(event.playerId);
+    if ("readyPlayerIds" in room) {
+      this.unsubscribers.push(room.on("message", onMessage), room.on("peerready", onReady), room.on("close", () => this.close()));
+    } else {
+      this.unsubscribers.push(room.on("message", onMessage), room.on("peerready", onReady), room.on("close", () => this.close()));
+    }
+    if ("readyPlayerIds" in room) {
+      for (const peerId of room.readyPlayerIds) this.sendSnapshotTo(peerId);
+    }
   }
 
   on<K extends keyof MeshCrdtSyncEvents>(
@@ -275,6 +281,10 @@ export class MeshCrdtSync {
     this.events.removeAllListeners();
   }
 
+  private get readyPlayerIds(): string[] {
+    return "readyPlayerIds" in this.room ? this.room.readyPlayerIds : this.room.playerIds;
+  }
+
   private buildSnapshot(): MeshCrdtSnapshot {
     const counters: Record<string, GCounterState> = Object.create(null) as Record<string, GCounterState>;
     const sets: Record<string, ORSetState<unknown>> = Object.create(null) as Record<string, ORSetState<unknown>>;
@@ -353,7 +363,7 @@ export class MeshCrdtSync {
   }
 
   private publishDeltaAsync(): Promise<void> {
-    const peers = new Set(this.room.playerIds);
+    const peers = new Set(this.readyPlayerIds);
     const task = this.publishTail.catch(() => undefined).then(() => this.publishDeltaNow(peers));
     this.publishTail = task;
     return task;
@@ -393,7 +403,7 @@ export class MeshCrdtSync {
       const state = this.buildSnapshot();
       this.assertStateSize(state);
       if (this.options.persistSnapshot) await this.persistSnapshot(state);
-      if (this.room.playerIds.length === 0) return;
+      if (this.readyPlayerIds.length === 0) return;
       const frame: MeshCrdtFrame = { version: 1, id: createId(), originId: this.room.options.localPlayerId, path: [this.room.options.localPlayerId], state };
       if (this.options.signPayload) await this.signFrame(frame);
       this.remember(frame.originId, frame.id);
@@ -453,7 +463,7 @@ export class MeshCrdtSync {
       state
     };
     await this.signFrame(frame);
-    if (this.closed || !this.room.playerIds.includes(peerId)) return;
+    if (this.closed || !this.readyPlayerIds.includes(peerId)) return;
     this.remember(frame.originId, frame.id);
     this.sendTo(peerId, frame);
   }
@@ -526,7 +536,7 @@ export class MeshCrdtSync {
     const path = senderId === undefined ? frame.path : [...frame.path, this.room.options.localPlayerId];
     if (path.length > this.maxHops + 1) return;
     const relayed: MeshCrdtFrame = { ...frame, path };
-    for (const peerId of this.room.playerIds) {
+    for (const peerId of this.readyPlayerIds) {
       if ((recipients && !recipients.has(peerId)) || peerId === senderId || path.includes(peerId) || !this.isPeerAuthorized(peerId)) continue;
       this.sendTo(peerId, relayed);
     }

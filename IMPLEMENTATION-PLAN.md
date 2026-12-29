@@ -863,3 +863,9 @@ GameLink.js erfüllt das Ziel eines universellen Multiplayer- und Game-Backend-S
 - [x] Bound JSON configuration size and team count; validate incoming snapshots and monotonic revisions.
 - [ ] Add robust host migration/host-loss recovery and optional authenticated control-plane policies.
 - [ ] Add a browser join-page example and end-to-end multi-device lobby tests.
+
+
+### Phase 2 — Transport CRDT recovery
+
+- MeshCrdtSync supports TransportRoom and publishes a full snapshot on peer readiness, including replacement connections. Offline peers are excluded from delta publication. Regression coverage added; CI verification pending.
+- Remaining: bidirectional recovery integration tests, persistent synchronization and high-level sync API.
