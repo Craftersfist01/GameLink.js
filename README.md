@@ -613,3 +613,7 @@ Room invitations use version 2 payloads with unique IDs, expiry and optional one
 Initial peer snapshots and local publications share a serialized queue. Local deltas target peers present when the publication is requested; newly attached peers receive a full snapshot instead. The optional self-healing coordinator bounds recovery attempts and coalesces concurrent reports. Closing synchronization prevents queued sends; closing the coordinator cancels retry delays, but cannot interrupt an already running application callback.
 
 Persistent CRDT synchronization also accepts a `TransportRoom`: `await PersistentMeshCrdtSync.open(room, database)`. Stored state is restored before network subscriptions and initial snapshots. Await `flush()` for explicit durability and `close()` before closing the underlying room/database. Use a persistent database adapter for reload survival.
+
+### Managed room synchronization
+
+Use `const sync = await room.createSync({ database })` to open a durable CRDT session, or omit `database` for in-memory synchronization. Use `sync.counter(name)` and `sync.set(name)` for replicated state. Only one session is allowed per managed room. Await `room.leaveAsync()` to persist final state before leaving.
