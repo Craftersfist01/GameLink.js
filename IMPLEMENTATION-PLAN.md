@@ -863,3 +863,13 @@ GameLink.js erfüllt das Ziel eines universellen Multiplayer- und Game-Backend-S
 - [x] Bound JSON configuration size and team count; validate incoming snapshots and monotonic revisions.
 - [ ] Add robust host migration/host-loss recovery and optional authenticated control-plane policies.
 - [ ] Add a browser join-page example and end-to-end multi-device lobby tests.
+
+
+### Phase 1 — Recovery stabilization (29.12.2026)
+
+- [x] Fix offline delta / initial peer snapshot race and serialize snapshot publication (PR #55).
+- [x] Coalesce reentrant repair reports, stop retries after unregister, and guard queued sends after close.
+- [x] Remove duplicate CRDT tests and add lifecycle regression coverage.
+- [x] Full PR CI passed (run 52501071700); PR #55 merged.
+- [ ] Confirm full post-merge CI (run 52507606344); unit tests and typechecks already passed.
+- Next: application-level snapshot recovery after transport replacement. Existing application callbacks cannot be forcibly interrupted by closing the coordinator.
