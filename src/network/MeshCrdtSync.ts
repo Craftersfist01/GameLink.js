@@ -341,6 +341,22 @@ export class MeshCrdtSync {
   }
 
   private mergeSnapshot(snapshot: MeshCrdtSnapshot, source: "local" | "remote"): void {
+    // Validate the combined state before mutating any live structure.
+    const combined = this.buildSnapshot();
+    for (const [name, state] of Object.entries(snapshot.counters)) {
+      const validator = new GCounter(this.replicaId, () => {}, this.maxCounterActors);
+      if (combined.counters[name]) validator.merge(combined.counters[name]);
+      validator.merge(state);
+      combined.counters[name] = validator.exportState();
+    }
+    for (const [name, state] of Object.entries(snapshot.sets)) {
+      const validator = new ORSet<unknown>(this.replicaId, () => {}, this.maxSetEntries, this.maxSetTags);
+      if (combined.sets[name]) validator.merge(combined.sets[name]);
+      validator.merge(state);
+      combined.sets[name] = validator.exportState();
+    }
+    this.assertStructureCapacity(Object.keys(combined.counters).length + Object.keys(combined.sets).length);
+    this.assertStateSize(combined);
     for (const [name, state] of Object.entries(snapshot.counters)) {
       const counter = this.counter(name);
       if (counter.merge(state)) {
@@ -501,8 +517,14 @@ export class MeshCrdtSync {
       if (this.seen.has(key)) return;
       const snapshot = this.validateSnapshot(frame.state);
       this.mergeSnapshot(snapshot, "remote");
-      if (this.options.persistSnapshot) await this.persistSnapshot(this.buildSnapshot());
       this.remember(frame.originId, frame.id);
+      try {
+        if (this.options.persistSnapshot) await this.persistSnapshot(this.buildSnapshot());
+      } catch (error) {
+        this.seen.delete(key);
+        throw error;
+      }
+      if (this.closed) return;
       this.forward(frame, senderId);
       this.events.emit("synced", {
         peerId: senderId,
