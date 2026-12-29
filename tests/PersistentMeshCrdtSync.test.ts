@@ -114,7 +114,7 @@ describe("PersistentMeshCrdtSync", () => {
   const sync = await PersistentMeshCrdtSync.open(room("player-a") as never, database);
   sync.counter("score").increment(8);
   await sync.flush();
-  const write = vi.spyOn(database, "set").mockRejectedValueOnce(new Error("storage unavailable"));
+  const write = vi.spyOn(database, "set").mockRejectedValue(new Error("storage unavailable"));
   const first = sync.close();
   expect(sync.close()).toBe(first);
   await expect(first).rejects.toThrow("storage unavailable");
