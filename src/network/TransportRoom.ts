@@ -108,6 +108,11 @@ export class TransportRoom {
     return [...this.peers.keys()];
   }
 
+  /** Peers whose current transport can send messages. */
+  get readyPlayerIds(): string[] {
+    return [...this.peers].filter(([, entry]) => entry.ready && entry.connection.state === "open").map(([id]) => id);
+  }
+
   get isClosed(): boolean {
     return this.closed;
   }
